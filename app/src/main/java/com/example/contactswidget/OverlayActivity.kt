@@ -2,8 +2,10 @@ package com.example.contactswidget
 
 import android.content.Intent
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -35,32 +37,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class ContactItem(val name: String, val phone: String)
 data class ContactGroup(val title: String, val contacts: List<ContactItem>)
 
 class OverlayActivity : ComponentActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-      super.onCreate(savedInstanceState)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-      // 1. Делаем окно прозрачным
-      window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-      window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
-      // 2. Прячем настоящий значок на рабочем столе
-      WidgetState.isVisible = false
-      lifecycleScope.launch {
-          ContactsWidget().updateAll(applicationContext)
-      }
+        WidgetState.isVisible = false
+        lifecycleScope.launch {
+            ContactsWidget().updateAll(applicationContext)
+        }
 
-      val sourceBounds = intent.sourceBounds
-      // ... дальше твой код groups и setContent
+        val sourceBounds = intent.sourceBounds
+
         val groups = listOf(
             ContactGroup("Семья", listOf(ContactItem("Мама", "+79001112233"), ContactItem("Брат", "+79002223344"))),
             ContactGroup("Работа", listOf(ContactItem("Алексей (Дизайн)", "+79003334455"), ContactItem("Елена HR", "+79004445566"))),
@@ -76,6 +76,7 @@ class OverlayActivity : ComponentActivity() {
 
                 val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
                 val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+                val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
 
                 val isAlignedRight = remember(sourceBounds) {
                     if (sourceBounds != null) {
@@ -85,12 +86,18 @@ class OverlayActivity : ComponentActivity() {
                     }
                 }
 
-                // Центр значка 1x1, из которого разъезжается полоска
+                // Точный центр значка на рабочем столе (по умолчанию — крайняя правая ячейка)
+                val anchorCenterX = remember(sourceBounds) {
+                    sourceBounds?.centerX()?.toFloat() ?: (screenWidthPx - with(density) { 44.dp.toPx() })
+                }
                 val anchorCenterY = remember(sourceBounds) {
-                    sourceBounds?.centerY()?.toFloat() ?: (screenHeightPx / 2f)
+                    if (sourceBounds != null) {
+                        sourceBounds.centerY().toFloat() - statusBarHeightPx
+                    } else {
+                        screenHeightPx / 2f
+                    }
                 }
 
-                // Блокируем системный жест "Назад" вдоль края экрана, где открылась полоска
                 SideEffect {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                         val exclusionWidth = with(density) { 80.dp.roundToPx() }
@@ -106,6 +113,7 @@ class OverlayActivity : ComponentActivity() {
                 OverlayScreen(
                     groups = groups,
                     isAlignedRight = isAlignedRight,
+                    anchorCenterX = anchorCenterX,
                     anchorCenterY = anchorCenterY,
                     screenHeightPx = screenHeightPx,
                     onDismiss = { finishWithoutAnimation() },
@@ -119,18 +127,18 @@ class OverlayActivity : ComponentActivity() {
         }
     }
 
-    private fun finishWithoutAnimation() {
-        finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
-    }
     override fun onDestroy() {
-        // Возвращаем настоящий значок на рабочий стол при закрытии окна
         WidgetState.isVisible = true
         MainScope().launch {
             ContactsWidget().updateAll(applicationContext)
         }
         super.onDestroy()
+    }
+
+    private fun finishWithoutAnimation() {
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 }
 
@@ -138,6 +146,7 @@ class OverlayActivity : ComponentActivity() {
 fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
+    anchorCenterX: Float,
     anchorCenterY: Float,
     screenHeightPx: Float,
     onDismiss: () -> Unit,
@@ -148,7 +157,6 @@ fun OverlayScreen(
     val targetStripHeightPx = with(density) { targetStripHeightDp.toPx() }
     val minRangePx = with(density) { 40.dp.toPx() }
 
-    // Анимация разъезжания значка из 52.dp в полоску 260.dp
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         expanded = true
@@ -166,7 +174,6 @@ fun OverlayScreen(
         label = "stripWidth"
     )
 
-    // Границы развернутой полоски с защитой от выхода за верх/низ экрана
     val halfHeightPx = targetStripHeightPx / 2f
     val clampedCenterY = anchorCenterY.coerceIn(
         halfHeightPx + with(density) { 24.dp.toPx() },
@@ -180,7 +187,7 @@ fun OverlayScreen(
     var activeGroupIndex by remember { mutableIntStateOf(0) }
     var openedGroup by remember { mutableStateOf<ContactGroup?>(null) }
 
-    val scrimColor = if (openedGroup != null) Color.Black.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.15f)
+    val scrimColor = if (openedGroup != null) Color.Black.copy(alpha = 0.45f) else Color.Transparent
 
     Box(
         modifier = Modifier
@@ -193,7 +200,6 @@ fun OverlayScreen(
             )
     ) {
         if (openedGroup == null) {
-            // Зона отслеживания пальца вдоль края экрана
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -226,31 +232,29 @@ fun OverlayScreen(
                     }
             )
 
-            // Разъезжающаяся полоска с точками групп
-            // Внутри OverlayScreen, там где рисуется разъезжающаяся полоска:
+            // Разъезжающаяся полоска, привязанная строго к центру значка
             Box(
                 modifier = Modifier
-                    .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
+                    .align(Alignment.TopStart)
                     .offset {
-                        val xOffset = with(density) { if (isAlignedRight) (-16).dp.roundToPx() else 16.dp.roundToPx() }
+                        val currentWidthPx = with(density) { animatedWidth.toPx() }
                         val currentHeightPx = with(density) { animatedHeight.toPx() }
+                        val xOffset = (anchorCenterX - currentWidthPx / 2f).roundToInt()
                         val yOffset = (clampedCenterY - currentHeightPx / 2f).roundToInt()
                         IntOffset(xOffset, yOffset)
                     }
                     .width(animatedWidth)
                     .height(animatedHeight)
                     .clip(CircleShape)
-                    .background(Color(0xE62B2D30)), // Тот же цвет, что и у значка виджета
+                    .background(Color(0xE62B2D30)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!expanded) {
-                    // В первый миг показываем точный двойник значка со стрелками
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("▲", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("▼", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 } else {
-                    // После разъезжания внутри появляются точки групп
                     Column(
                         modifier = Modifier.fillMaxHeight().padding(vertical = 20.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -272,38 +276,38 @@ fun OverlayScreen(
                 }
             }
 
-        // Плашка с названием активной группы напротив пальца
-        val activeGroup = groups[activeGroupIndex]
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
-                .offset {
-                    val xOffset = with(density) { if (isAlignedRight) (-56).dp.roundToPx() else 56.dp.roundToPx() }
-                    val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceAtLeast(40)
-                    IntOffset(xOffset, yOffset)
-                }
-        ) {
-            Text(
-                text = activeGroup.title,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+            // Плашка с названием активной группы
+            val activeGroup = groups[activeGroupIndex]
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
+                    .offset {
+                        val xOffset = with(density) { if (isAlignedRight) (-68).dp.roundToPx() else 68.dp.roundToPx() }
+                        val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceAtLeast(40)
+                        IntOffset(xOffset, yOffset)
+                    }
+            ) {
+                Text(
+                    text = activeGroup.title,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        } else {
+            FullWidthGroupWindow(
+                group = openedGroup!!,
+                isAlignedRight = isAlignedRight,
+                onContactClick = onContactClick,
+                modifier = Modifier.align(Alignment.Center)
             )
         }
-    } else {
-      FullWidthGroupWindow(
-          group = openedGroup!!,
-          isAlignedRight = isAlignedRight,
-          onContactClick = onContactClick,
-          modifier = Modifier.align(Alignment.Center)
-      )
-  }
+    }
 }
-} // <--- Вот этой закрывающей скобки для OverlayScreen не хватило
 
 @Composable
 fun FullWidthGroupWindow(

@@ -27,6 +27,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import androidx.glance.action.ActionParameters
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 
 // Состояние видимости виджета на рабочем столе
 object WidgetState {
@@ -54,7 +57,7 @@ class ContactsWidget : GlanceAppWidget() {
                             .size(52.dp)
                             .cornerRadius(26.dp)
                             .background(ColorProvider(Color(0xE62B2D30)))
-                            .clickable(actionStartActivity(launchIntent)),
+                            .clickable(actionRunCallback<OpenOverlayAction>())
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -91,5 +94,21 @@ class ContactsWidgetReceiver : GlanceAppWidgetReceiver() {
                 ContactsWidget().updateAll(context)
             }
         }
+    }
+}class OpenOverlayAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        // 1. Сначала прячем значок и ждем перерисовки виджета
+        WidgetState.isVisible = false
+        ContactsWidget().update(context, glanceId)
+
+        // 2. Затем открываем прозрачный оверлей
+        val launchIntent = Intent(context, OverlayActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        }
+        context.startActivity(launchIntent)
     }
 }
