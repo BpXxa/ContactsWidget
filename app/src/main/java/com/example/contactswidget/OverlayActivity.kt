@@ -42,10 +42,15 @@ data class ContactItem(val name: String, val phone: String)
 data class ContactGroup(val title: String, val contacts: List<ContactItem>)
 
 class OverlayActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+  override fun onCreate(savedInstanceState: Bundle?) {
+      super.onCreate(savedInstanceState)
 
-        val sourceBounds = intent.sourceBounds
+      // Делаем окно по-настоящему прозрачным, чтобы просвечивал рабочий стол
+      window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+      window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+
+      val sourceBounds = intent.sourceBounds
+      // ... дальше ваш существующий код
 
         val groups = listOf(
             ContactGroup("Семья", listOf(ContactItem("Мама", "+79001112233"), ContactItem("Брат", "+79002223344"))),
