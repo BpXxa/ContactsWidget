@@ -3,40 +3,27 @@
 
     <application
         android:allowBackup="true"
-        android:label="Виджет контактов"
+        android:label="Быстрые контакты"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <!-- Главный экран при нажатии на иконку — прозрачный оверлей с полоской -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true">
+            android:name=".OverlayActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Прозрачное окно для свайпа по группам и отображения списка -->
+        <!-- Экран настроек (открывается только по нажатию на шестерёнку) -->
         <activity
-            android:name=".OverlayActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:launchMode="singleInstance"
-            android:taskAffinity="com.example.contactswidget.overlay"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- Приемник событий для самого виджета -->
-        <receiver
-            android:name=".ContactsWidgetReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/contacts_widget_info" />
-        </receiver>
+            android:name=".MainActivity"
+            android:exported="false" />
 
     </application>
 </manifest>
