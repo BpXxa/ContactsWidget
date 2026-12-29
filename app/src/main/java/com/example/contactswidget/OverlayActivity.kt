@@ -37,10 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.appwidget.updateAll
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -53,11 +49,6 @@ class OverlayActivity : ComponentActivity() {
 
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-
-        WidgetState.isVisible = false
-        lifecycleScope.launch {
-            ContactsWidget().updateAll(applicationContext)
-        }
 
         val sourceBounds = intent.sourceBounds
 
@@ -86,7 +77,6 @@ class OverlayActivity : ComponentActivity() {
                     }
                 }
 
-                // Точный центр значка на рабочем столе (по умолчанию — крайняя правая ячейка)
                 val anchorCenterX = remember(sourceBounds) {
                     sourceBounds?.centerX()?.toFloat() ?: (screenWidthPx - with(density) { 44.dp.toPx() })
                 }
@@ -115,6 +105,7 @@ class OverlayActivity : ComponentActivity() {
                     isAlignedRight = isAlignedRight,
                     anchorCenterX = anchorCenterX,
                     anchorCenterY = anchorCenterY,
+                    screenWidthPx = screenWidthPx,
                     screenHeightPx = screenHeightPx,
                     onDismiss = { finishWithoutAnimation() },
                     onContactClick = { contact ->
@@ -127,27 +118,19 @@ class OverlayActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        WidgetState.isVisible = true
-        MainScope().launch {
-            ContactsWidget().updateAll(applicationContext)
-        }
-        super.onDestroy()
-    }
-
     private fun finishWithoutAnimation() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 }
-
 @Composable
 fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
     anchorCenterX: Float,
     anchorCenterY: Float,
+    screenWidthPx: Float,
     screenHeightPx: Float,
     onDismiss: () -> Unit,
     onContactClick: (ContactItem) -> Unit
@@ -169,7 +152,7 @@ fun OverlayScreen(
     )
 
     val animatedWidth by animateDpAsState(
-        targetValue = if (expanded) 24.dp else 52.dp,
+        targetValue = if (expanded) 48.dp else 52.dp,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "stripWidth"
     )
@@ -232,7 +215,6 @@ fun OverlayScreen(
                     }
             )
 
-            // Разъезжающаяся полоска, привязанная строго к центру значка
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -276,7 +258,6 @@ fun OverlayScreen(
                 }
             }
 
-            // Плашка с названием активной группы
             val activeGroup = groups[activeGroupIndex]
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -285,7 +266,13 @@ fun OverlayScreen(
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
                     .offset {
-                        val xOffset = with(density) { if (isAlignedRight) (-68).dp.roundToPx() else 68.dp.roundToPx() }
+                        val stripHalfWidthPx = with(density) { 24.dp.toPx() }
+                        val gapPx = with(density) { 12.dp.toPx() }
+                        val xOffset = if (isAlignedRight) {
+                            -((screenWidthPx - anchorCenterX + stripHalfWidthPx + gapPx).roundToInt())
+                        } else {
+                            (anchorCenterX + stripHalfWidthPx + gapPx).roundToInt()
+                        }
                         val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceAtLeast(40)
                         IntOffset(xOffset, yOffset)
                     }
@@ -308,7 +295,6 @@ fun OverlayScreen(
         }
     }
 }
-
 @Composable
 fun FullWidthGroupWindow(
     group: ContactGroup,
@@ -320,7 +306,7 @@ fun FullWidthGroupWindow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .clickable(enabled = false) {},
+            .pointerInput(Unit) {},
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp,
