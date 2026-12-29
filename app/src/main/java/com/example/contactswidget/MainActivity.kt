@@ -15,10 +15,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -234,7 +233,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                                 },
                                 enabled = index > 0
                             ) {
-                                Icon(Icons.Default.ArrowUpward, contentDescription = "Вверх")
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Вверх")
                             }
 
                             IconButton(
@@ -248,7 +247,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                                 },
                                 enabled = index < groups.lastIndex
                             ) {
-                                Icon(Icons.Default.ArrowDownward, contentDescription = "Вниз")
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Вниз")
                             }
 
                             IconButton(
@@ -314,7 +313,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                               },
                               modifier = Modifier.fillMaxWidth()
                           ) {
-                              Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                              Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                               Spacer(modifier = Modifier.width(8.dp))
                               Text("Добавить контакт из книги")
                           }
