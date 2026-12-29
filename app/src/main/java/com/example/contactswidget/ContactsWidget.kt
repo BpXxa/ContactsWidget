@@ -2,11 +2,11 @@ package com.example.contactswidget
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -14,55 +14,57 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.layout.*
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 
 class ContactsWidget : GlanceAppWidget() {
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Количество точек на полоске (позже будем брать из реальных групп)
-        val groupCount = 4
+        val launchIntent = Intent(context, OverlayActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        }
 
         provideContent {
-            GlanceTheme {
-                StripContent(context = context, groupCount = groupCount)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StripContent(context: Context, groupCount: Int) {
-    val intent = Intent(context, OverlayActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .padding(vertical = 4.dp, horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        // Сама вертикальная полоска
-        Column(
-            modifier = GlanceModifier
-                .fillMaxHeight()
-                .width(24.dp)
-                .cornerRadius(12.dp)
-                .background(GlanceTheme.colors.primaryContainer)
-                .clickable(actionStartActivity(intent)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            repeat(groupCount) { index ->
-                // Точка-индикатор группы
-                Box(
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Компактный значок 1x1 со стрелками вверх и вниз
+                Column(
                     modifier = GlanceModifier
-                        .size(6.dp)
-                        .cornerRadius(3.dp)
-                        .background(GlanceTheme.colors.onPrimaryContainer)
-                ) {}
-
-                if (index < groupCount - 1) {
-                    Spacer(modifier = GlanceModifier.height(16.dp))
+                        .size(52.dp)
+                        .cornerRadius(26.dp)
+                        .background(ColorProvider(Color(0xE62B2D30)))
+                        .clickable(actionStartActivity(launchIntent)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "▲",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFFE0E2E6)),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Text(
+                        text = "▼",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFFE0E2E6)),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
             }
         }
