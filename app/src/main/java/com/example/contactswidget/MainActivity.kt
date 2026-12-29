@@ -3,6 +3,7 @@ package com.example.contactswidget
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.content.Intent
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -57,40 +58,25 @@ class MainActivity : ComponentActivity() {
 }
 
 // Вспомогательная функция для извлечения имени и номера из системного пикера
-private fun extractContactFromUri(context: Context, contactUri: Uri): Pair<String, String>? {
-    val contentResolver = context.contentResolver
-    var name = ""
-    var phone = ""
-
-    contentResolver.query(contactUri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idIndex = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-            val nameIndex = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-            val hasPhoneIndex = cursor.getColumnIndex(ContactsContract.Contacts.HAS_PHONE_NUMBER)
-
-            val contactId = if (idIndex >= 0) cursor.getString(idIndex) else return null
-            name = if (nameIndex >= 0) cursor.getString(nameIndex) ?: "" else ""
-            val hasPhone = if (hasPhoneIndex >= 0) cursor.getInt(hasPhoneIndex) > 0 else false
-
-            if (hasPhone) {
-                contentResolver.query(
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    null,
-                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                    arrayOf(contactId),
-                    null
-                )?.use { phoneCursor ->
-                    if (phoneCursor.moveToFirst()) {
-                        val numberIndex = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                        if (numberIndex >= 0) {
-                            phone = phoneCursor.getString(numberIndex) ?: ""
-                        }
-                    }
-                }
+private fun extractPhoneContactFromUri(context: Context, phoneUri: Uri): Pair<String, String>? {
+    return try {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        context.contentResolver.query(phoneUri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex) ?: "" else ""
+                val phone = if (numberIndex >= 0) cursor.getString(numberIndex) ?: "" else ""
+                if (name.isNotBlank() && phone.isNotBlank()) return Pair(name, phone)
             }
         }
+        null
+    } catch (e: Exception) {
+        null
     }
-    return if (name.isNotBlank() && phone.isNotBlank()) Pair(name, phone) else null
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,17 +98,18 @@ fun SettingsScreen(onClose: () -> Unit) {
 
     // Системный пикер контактов (не требует разрешения READ_CONTACTS)
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickContact()
-    ) { uri: Uri? ->
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
         if (uri != null && targetGroupIdForContact != null) {
-            val extracted = extractContactFromUri(context, uri)
+            val extracted = extractPhoneContactFromUri(context, uri)
             if (extracted != null) {
                 pendingContactName = extracted.first
                 pendingContactPhone = extracted.second
                 selectedChannels = setOf(MessengerChannel.TELEGRAM)
                 showChannelDialog = true
             } else {
-                Toast.makeText(context, "У выбранного контакта нет номера телефона", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Не удалось прочитать номер контакта", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -309,7 +296,8 @@ fun SettingsScreen(onClose: () -> Unit) {
                           OutlinedButton(
                               onClick = {
                                   targetGroupIdForContact = group.id
-                                  contactPickerLauncher.launch(null)
+                                  val pickIntent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                                  contactPickerLauncher.launch(pickIntent)
                               },
                               modifier = Modifier.fillMaxWidth()
                           ) {
