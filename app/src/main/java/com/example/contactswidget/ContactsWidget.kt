@@ -13,6 +13,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -24,9 +25,13 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+
+// Состояние видимости виджета на рабочем столе
+object WidgetState {
+    var isVisible: Boolean = true
+}
 
 class ContactsWidget : GlanceAppWidget() {
 
@@ -42,32 +47,34 @@ class ContactsWidget : GlanceAppWidget() {
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Компактный значок 1x1 со стрелками вверх и вниз
-                Column(
-                    modifier = GlanceModifier
-                        .size(52.dp)
-                        .cornerRadius(26.dp)
-                        .background(ColorProvider(Color(0xE62B2D30)))
-                        .clickable(actionStartActivity(launchIntent)),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "▲",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFE0E2E6)),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                // Показываем значок только если оверлей сейчас не открыт
+                if (WidgetState.isVisible) {
+                    Column(
+                        modifier = GlanceModifier
+                            .size(52.dp)
+                            .cornerRadius(26.dp)
+                            .background(ColorProvider(Color(0xE62B2D30)))
+                            .clickable(actionStartActivity(launchIntent)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "▲",
+                            style = TextStyle(
+                                color = ColorProvider(Color(0xFFE0E2E6)),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
-                    Text(
-                        text = "▼",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFFE0E2E6)),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                        Text(
+                            text = "▼",
+                            style = TextStyle(
+                                color = ColorProvider(Color(0xFFE0E2E6)),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -84,5 +91,5 @@ class ContactsWidgetReceiver : GlanceAppWidgetReceiver() {
                 ContactsWidget().updateAll(context)
             }
         }
-    }    
+    }
 }

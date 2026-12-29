@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.MainScope
 
 data class ContactItem(val name: String, val phone: String)
 data class ContactGroup(val title: String, val contacts: List<ContactItem>)
@@ -45,13 +49,18 @@ class OverlayActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
       super.onCreate(savedInstanceState)
 
-      // Делаем окно по-настоящему прозрачным, чтобы просвечивал рабочий стол
+      // 1. Делаем окно прозрачным
       window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
       window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
-      val sourceBounds = intent.sourceBounds
-      // ... дальше ваш существующий код
+      // 2. Прячем настоящий значок на рабочем столе
+      WidgetState.isVisible = false
+      lifecycleScope.launch {
+          ContactsWidget().updateAll(applicationContext)
+      }
 
+      val sourceBounds = intent.sourceBounds
+      // ... дальше твой код groups и setContent
         val groups = listOf(
             ContactGroup("Семья", listOf(ContactItem("Мама", "+79001112233"), ContactItem("Брат", "+79002223344"))),
             ContactGroup("Работа", listOf(ContactItem("Алексей (Дизайн)", "+79003334455"), ContactItem("Елена HR", "+79004445566"))),
@@ -114,6 +123,14 @@ class OverlayActivity : ComponentActivity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+    }
+    override fun onDestroy() {
+        // Возвращаем настоящий значок на рабочий стол при закрытии окна
+        WidgetState.isVisible = true
+        MainScope().launch {
+            ContactsWidget().updateAll(applicationContext)
+        }
+        super.onDestroy()
     }
 }
 
@@ -210,6 +227,7 @@ fun OverlayScreen(
             )
 
             // Разъезжающаяся полоска с точками групп
+            // Внутри OverlayScreen, там где рисуется разъезжающаяся полоска:
             Box(
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
@@ -222,10 +240,17 @@ fun OverlayScreen(
                     .width(animatedWidth)
                     .height(animatedHeight)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(Color(0xE62B2D30)), // Тот же цвет, что и у значка виджета
                 contentAlignment = Alignment.Center
             ) {
-                if (expanded) {
+                if (!expanded) {
+                    // В первый миг показываем точный двойник значка со стрелками
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("▲", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("▼", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    // После разъезжания внутри появляются точки групп
                     Column(
                         modifier = Modifier.fillMaxHeight().padding(vertical = 20.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -235,17 +260,17 @@ fun OverlayScreen(
                             val isSelected = index == activeGroupIndex
                             Box(
                                 modifier = Modifier
-                                .size(if (isSelected) 10.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)
-                                )
-                        )
+                                    .size(if (isSelected) 10.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) Color.White
+                                        else Color(0xFFE0E2E6).copy(alpha = 0.4f)
+                                    )
+                            )
+                        }
                     }
                 }
             }
-        }
 
         // Плашка с названием активной группы напротив пальца
         val activeGroup = groups[activeGroupIndex]
