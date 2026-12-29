@@ -8,9 +8,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -23,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,10 +45,9 @@ class OverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Полностью прозрачный фон окна поверх рабочего стола
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-
-        val sourceBounds = intent.sourceBounds
 
         val groups = listOf(
             ContactGroup("Семья", listOf(ContactItem("Мама", "+79001112233"), ContactItem("Брат", "+79002223344"))),
@@ -67,27 +64,11 @@ class OverlayActivity : ComponentActivity() {
 
                 val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
                 val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-                val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
 
-                val isAlignedRight = remember(sourceBounds) {
-                    if (sourceBounds != null) {
-                        sourceBounds.centerX() > screenWidthPx / 2f
-                    } else {
-                        true
-                    }
-                }
+                // Читаем выбранную сторону из настроек (справа или слева)
+                val isAlignedRight = remember { AppPrefs.isAlignedRight(this@OverlayActivity) }
 
-                val anchorCenterX = remember(sourceBounds) {
-                    sourceBounds?.centerX()?.toFloat() ?: (screenWidthPx - with(density) { 44.dp.toPx() })
-                }
-                val anchorCenterY = remember(sourceBounds) {
-                    if (sourceBounds != null) {
-                        sourceBounds.centerY().toFloat() - statusBarHeightPx
-                    } else {
-                        screenHeightPx / 2f
-                    }
-                }
-
+                // Блокируем системный жест "Назад" вдоль выбранного края экрана
                 SideEffect {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                         val exclusionWidth = with(density) { 80.dp.roundToPx() }
@@ -103,11 +84,12 @@ class OverlayActivity : ComponentActivity() {
                 OverlayScreen(
                     groups = groups,
                     isAlignedRight = isAlignedRight,
-                    anchorCenterX = anchorCenterX,
-                    anchorCenterY = anchorCenterY,
-                    screenWidthPx = screenWidthPx,
                     screenHeightPx = screenHeightPx,
                     onDismiss = { finishWithoutAnimation() },
+                    onOpenSettings = {
+                        startActivity(Intent(this@OverlayActivity, MainActivity::class.java))
+                        finishWithoutAnimation()
+                    },
                     onContactClick = { contact ->
                         val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.phone}"))
                         startActivity(dialIntent)
@@ -116,6 +98,12 @@ class OverlayActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Если пользователь свернул экран, закрываем прозрачное окно, чтобы не висело невидимкой
+        finishWithoutAnimation()
     }
 
     private fun finishWithoutAnimation() {
@@ -128,45 +116,23 @@ class OverlayActivity : ComponentActivity() {
 fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
-    anchorCenterX: Float,
-    anchorCenterY: Float,
-    screenWidthPx: Float,
     screenHeightPx: Float,
     onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit,
     onContactClick: (ContactItem) -> Unit
 ) {
     val density = LocalDensity.current
-    val targetStripHeightDp = 260.dp
-    val targetStripHeightPx = with(density) { targetStripHeightDp.toPx() }
+    val stripHeightDp = 300.dp
+    val stripHeightPx = with(density) { stripHeightDp.toPx() }
     val minRangePx = with(density) { 40.dp.toPx() }
 
-    var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        expanded = true
-    }
+    val centerY = screenHeightPx / 2f
+    val stripTop = centerY - stripHeightPx / 2f
+    val stripBottom = centerY + stripHeightPx / 2f
 
-    val animatedHeight by animateDpAsState(
-        targetValue = if (expanded) targetStripHeightDp else 52.dp,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "stripExpand"
-    )
-
-    val animatedWidth by animateDpAsState(
-        targetValue = if (expanded) 48.dp else 52.dp,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "stripWidth"
-    )
-
-    val halfHeightPx = targetStripHeightPx / 2f
-    val clampedCenterY = anchorCenterY.coerceIn(
-        halfHeightPx + with(density) { 24.dp.toPx() },
-        screenHeightPx - halfHeightPx - with(density) { 24.dp.toPx() }
-    )
-    val stripTop = clampedCenterY - halfHeightPx
-    val stripBottom = clampedCenterY + halfHeightPx
-
-    var startY by remember { mutableFloatStateOf(clampedCenterY) }
-    var fingerY by remember { mutableFloatStateOf(clampedCenterY) }
+    var isDragging by remember { mutableStateOf(false) }
+    var startY by remember { mutableFloatStateOf(centerY) }
+    var fingerY by remember { mutableFloatStateOf(centerY) }
     var activeGroupIndex by remember { mutableIntStateOf(0) }
     var openedGroup by remember { mutableStateOf<ContactGroup?>(null) }
 
@@ -176,6 +142,7 @@ fun OverlayScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scrimColor)
+            // Нажатие в любое пустое место экрана мгновенно закрывает окно
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -183,74 +150,88 @@ fun OverlayScreen(
             )
     ) {
         if (openedGroup == null) {
-            Box(
+            // Контейнер полоски у выбранного края экрана (справа или слева)
+            Column(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .width(96.dp)
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .pointerInput(groups) {
-                        detectVerticalDragGestures(
-                            onDragStart = { offset ->
-                                startY = offset.y
-                                fingerY = offset.y
-                            },
-                            onVerticalDrag = { change, _ ->
-                                change.consume()
-                                fingerY = change.position.y
-                                val delta = fingerY - startY
-
-                                val distanceToEdge = if (delta >= 0f) {
-                                    (stripBottom - startY).coerceAtLeast(minRangePx)
-                                } else {
-                                    (startY - stripTop).coerceAtLeast(minRangePx)
-                                }
-
-                                val progress = (abs(delta) / distanceToEdge).coerceIn(0f, 1f)
-                                activeGroupIndex = (progress * groups.lastIndex).roundToInt()
-                            },
-                            onDragEnd = {
-                                openedGroup = groups[activeGroupIndex]
-                            }
+                    .padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Кнопка шестерёнки для перехода в настройки (слева/справа)
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF2B2D30),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable(onClick = onOpenSettings)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Настройки",
+                            tint = Color(0xFFE0E2E6),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-            )
+                }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        val currentWidthPx = with(density) { animatedWidth.toPx() }
-                        val currentHeightPx = with(density) { animatedHeight.toPx() }
-                        val xOffset = (anchorCenterX - currentWidthPx / 2f).roundToInt()
-                        val yOffset = (clampedCenterY - currentHeightPx / 2f).roundToInt()
-                        IntOffset(xOffset, yOffset)
-                    }
-                    .width(animatedWidth)
-                    .height(animatedHeight)
-                    .clip(CircleShape)
-                    .background(Color(0xE62B2D30)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!expanded) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("▲", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("▼", color = Color(0xFFE0E2E6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                } else {
+                // Непрозрачная вертикальная полоска для скролла групп
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(stripHeightDp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2B2D30))
+                        .pointerInput(groups) {
+                            detectVerticalDragGestures(
+                                onDragStart = { offset ->
+                                    isDragging = true
+                                    startY = stripTop + offset.y
+                                    fingerY = startY
+                                },
+                                onVerticalDrag = { change, _ ->
+                                    change.consume()
+                                    fingerY = stripTop + change.position.y
+                                    val delta = fingerY - startY
+
+                                    val distanceToEdge = if (delta >= 0f) {
+                                        (stripBottom - startY).coerceAtLeast(minRangePx)
+                                    } else {
+                                        (startY - stripTop).coerceAtLeast(minRangePx)
+                                    }
+
+                                    val progress = (abs(delta) / distanceToEdge).coerceIn(0f, 1f)
+                                    activeGroupIndex = (progress * groups.lastIndex).roundToInt()
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    openedGroup = groups[activeGroupIndex]
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxHeight().padding(vertical = 20.dp),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(vertical = 24.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         groups.forEachIndexed { index, _ ->
-                            val isSelected = index == activeGroupIndex
+                            val isSelected = isDragging && index == activeGroupIndex
                             Box(
                                 modifier = Modifier
-                                    .size(if (isSelected) 10.dp else 6.dp)
+                                    .size(if (isSelected) 12.dp else 7.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isSelected) Color.White
-                                        else Color(0xFFE0E2E6).copy(alpha = 0.4f)
+                                        else Color(0xFFE0E2E6).copy(alpha = 0.45f)
                                     )
                             )
                         }
@@ -258,34 +239,32 @@ fun OverlayScreen(
                 }
             }
 
-            val activeGroup = groups[activeGroupIndex]
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
-                    .offset {
-                        val stripHalfWidthPx = with(density) { 24.dp.toPx() }
-                        val gapPx = with(density) { 12.dp.toPx() }
-                        val xOffset = if (isAlignedRight) {
-                            -((screenWidthPx - anchorCenterX + stripHalfWidthPx + gapPx).roundToInt())
-                        } else {
-                            (anchorCenterX + stripHalfWidthPx + gapPx).roundToInt()
+            // Плавающая плашка с названием группы (появляется при касании и следует за пальцем)
+            if (isDragging) {
+                val activeGroup = groups[activeGroupIndex]
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
+                        .offset {
+                            val xOffset = with(density) { if (isAlignedRight) (-68).dp.roundToPx() else 68.dp.roundToPx() }
+                            val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceAtLeast(40)
+                            IntOffset(xOffset, yOffset)
                         }
-                        val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceAtLeast(40)
-                        IntOffset(xOffset, yOffset)
-                    }
-            ) {
-                Text(
-                    text = activeGroup.title,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                ) {
+                    Text(
+                        text = activeGroup.title,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         } else {
+            // Окно со списком выбранной группы на всю ширину экрана
             FullWidthGroupWindow(
                 group = openedGroup!!,
                 isAlignedRight = isAlignedRight,
@@ -295,6 +274,7 @@ fun OverlayScreen(
         }
     }
 }
+
 @Composable
 fun FullWidthGroupWindow(
     group: ContactGroup,
@@ -381,14 +361,30 @@ private fun ContactAvatar() {
             .background(MaterialTheme.colorScheme.primary),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+        Icon(
+            imageVector = Icons.Default.Person,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary
+        )
     }
 }
 
 @Composable
-private fun ContactInfo(contact: ContactItem, alignment: Alignment.Horizontal, modifier: Modifier = Modifier) {
+private fun ContactInfo(
+    contact: ContactItem,
+    alignment: Alignment.Horizontal,
+    modifier: Modifier = Modifier
+) {
     Column(modifier = modifier, horizontalAlignment = alignment) {
-        Text(text = contact.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Text(text = contact.phone, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = contact.name,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp
+        )
+        Text(
+            text = contact.phone,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
