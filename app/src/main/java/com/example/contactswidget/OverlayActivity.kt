@@ -430,120 +430,108 @@ fun FullWidthGroupWindow(
 
 @Composable
 fun ContactRow(
-  contact: ContactItem,
-  isAlignedRight: Boolean,
-  onCallClick: () -> Unit,
-  onMessengerClick: (MessengerChannel) -> Unit
+    contact: ContactItem,
+    isAlignedRight: Boolean,
+    onCallClick: () -> Unit,
+    onMessengerClick: (MessengerChannel) -> Unit
 ) {
-  Row(
-      modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(16.dp))
-          .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-          .padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-  ) {
-      if (!isAlignedRight) {
-          ContactAvatar()
-          ContactInfo(contact, Alignment.Start, Modifier.weight(1f))
-          ActionButtonsRow(contact, onCallClick, onMessengerClick)
-      } else {
-          ActionButtonsRow(contact, onCallClick, onMessengerClick)
-          ContactInfo(contact, Alignment.End, Modifier.weight(1f))
-          ContactAvatar()
-      }
-  }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!isAlignedRight) {
+            // Слева: [Звонок] [Мессенджеры] -> Имя и телефон
+            CallButton(onCallClick)
+            MessengersRow(contact, onMessengerClick)
+            ContactInfo(contact, Alignment.Start, Modifier.weight(1f))
+        } else {
+            // Справа: Имя и телефон -> [Мессенджеры] [Звонок] (кнопка звонка прямо у правого края под палец)
+            ContactInfo(contact, Alignment.End, Modifier.weight(1f))
+            MessengersRow(contact, onMessengerClick)
+            CallButton(onCallClick)
+        }
+    }
 }
 
 @Composable
-private fun ActionButtonsRow(
-  contact: ContactItem,
-  onCallClick: () -> Unit,
-  onMessengerClick: (MessengerChannel) -> Unit
-) {
-  Row(
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically
-  ) {
-      FilledIconButton(
-          onClick = onCallClick,
-          modifier = Modifier.size(38.dp),
-          colors = IconButtonDefaults.filledIconButtonColors(
-              containerColor = MaterialTheme.colorScheme.primary
-          )
-      ) {
-          Icon(
-              imageVector = Icons.Default.Call,
-              contentDescription = "Позвонить",
-              modifier = Modifier.size(18.dp)
-          )
-      }
-
-      contact.channels.forEach { channel ->
-          val badgeColor = when (channel) {
-              MessengerChannel.TELEGRAM -> Color(0xFF24A1DE)
-              MessengerChannel.MAX -> Color(0xFF6C47FF)
-              MessengerChannel.RUSAL_PULSE -> Color(0xFFE65100)
-          }
-          Surface(
-              shape = CircleShape,
-              color = badgeColor,
-              modifier = Modifier
-                  .size(38.dp)
-                  .clip(CircleShape)
-                  .clickable { onMessengerClick(channel) }
-          ) {
-              Box(contentAlignment = Alignment.Center) {
-                  Text(
-                      text = channel.shortCode,
-                      color = Color.White,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold
-                  )
-              }
-          }
-      }
-  }
+private fun CallButton(onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Icon(
+            imageVector = Icons.Default.Call,
+            contentDescription = "Позвонить",
+            modifier = Modifier.size(20.dp)
+        )
+    }
 }
 
 @Composable
-private fun ContactAvatar() {
-  Box(
-      modifier = Modifier
-          .size(40.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.secondary),
-      contentAlignment = Alignment.Center
-  ) {
-      Icon(
-          imageVector = Icons.Default.Person,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSecondary,
-          modifier = Modifier.size(20.dp)
-      )
-  }
+private fun MessengersRow(
+    contact: ContactItem,
+    onMessengerClick: (MessengerChannel) -> Unit
+) {
+    if (contact.channels.isEmpty()) return
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        contact.channels.forEach { channel ->
+            val badgeColor = when (channel) {
+                MessengerChannel.TELEGRAM -> Color(0xFF24A1DE)
+                MessengerChannel.MAX -> Color(0xFF6C47FF)
+                MessengerChannel.RUSAL_PULSE -> Color(0xFFE65100)
+            }
+            Surface(
+                shape = CircleShape,
+                color = badgeColor,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable { onMessengerClick(channel) }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = channel.shortCode,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun ContactInfo(
-  contact: ContactItem,
-  alignment: Alignment.Horizontal,
-  modifier: Modifier = Modifier
+    contact: ContactItem,
+    alignment: Alignment.Horizontal,
+    modifier: Modifier = Modifier
 ) {
-  Column(modifier = modifier, horizontalAlignment = alignment) {
-      Text(
-          text = contact.name,
-          fontWeight = FontWeight.SemiBold,
-          fontSize = 15.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-      )
-      Text(
-          text = contact.phone,
-          fontSize = 12.sp,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1
-      )
-  }
+    Column(modifier = modifier, horizontalAlignment = alignment) {
+        Text(
+            text = contact.name,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = contact.phone,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
 }
