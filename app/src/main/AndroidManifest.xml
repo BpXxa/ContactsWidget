@@ -15,5 +15,25 @@
             </intent-filter>
         </activity>
 
+        <!-- Прозрачное окно для свайпа по группам и отображения списка -->
+        <activity
+            android:name=".OverlayActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
+
+        <!-- Приемник событий для самого виджета -->
+        <receiver
+            android:name=".ContactsWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/contacts_widget_info" />
+        </receiver>
+
     </application>
 </manifest>
