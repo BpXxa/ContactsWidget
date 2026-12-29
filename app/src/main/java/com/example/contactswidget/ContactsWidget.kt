@@ -24,6 +24,9 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 class ContactsWidget : GlanceAppWidget() {
 
@@ -73,4 +76,13 @@ class ContactsWidget : GlanceAppWidget() {
 
 class ContactsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ContactsWidget()
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            MainScope().launch {
+                ContactsWidget().updateAll(context)
+            }
+        }
+    }    
 }
