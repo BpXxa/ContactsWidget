@@ -273,4 +273,100 @@ fun OverlayScreen(
         )
     }
 }
+@Composable
+fun FullWidthGroupWindow(
+    group: ContactGroup,
+    isAlignedRight: Boolean,
+    onContactClick: (ContactItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clickable(enabled = false) {},
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start
+        ) {
+            Text(
+                text = group.title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
+            )
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(group.contacts) { contact ->
+                    ContactRow(
+                        contact = contact,
+                        isAlignedRight = isAlignedRight,
+                        onClick = { onContactClick(contact) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ContactRow(
+    contact: ContactItem,
+    isAlignedRight: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (isAlignedRight) Arrangement.End else Arrangement.Start
+    ) {
+        if (!isAlignedRight) {
+            ContactAvatar()
+            Spacer(modifier = Modifier.width(12.dp))
+            ContactInfo(contact, Alignment.Start, Modifier.weight(1f))
+            Icon(Icons.Default.Call, contentDescription = "Позвонить", tint = MaterialTheme.colorScheme.primary)
+        } else {
+            Icon(Icons.Default.Call, contentDescription = "Позвонить", tint = MaterialTheme.colorScheme.primary)
+            ContactInfo(contact, Alignment.End, Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(12.dp))
+            ContactAvatar()
+        }
+    }
+}
+
+@Composable
+private fun ContactAvatar() {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@Composable
+private fun ContactInfo(contact: ContactItem, alignment: Alignment.Horizontal, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = alignment) {
+        Text(text = contact.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(text = contact.phone, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
