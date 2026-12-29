@@ -265,14 +265,16 @@ fun OverlayScreen(
             )
         }
     } else {
-        FullWidthGroupWindow(
-            group = openedGroup!!,
-            isAlignedRight = isAlignedRight,
-            onContactClick = onContactClick,
-            modifier = Modifier.align(Alignment.Center)
-        )
-    }
+      FullWidthGroupWindow(
+          group = openedGroup!!,
+          isAlignedRight = isAlignedRight,
+          onContactClick = onContactClick,
+          modifier = Modifier.align(Alignment.Center)
+      )
+  }
 }
+} // <--- Вот этой закрывающей скобки для OverlayScreen не хватило
+
 @Composable
 fun FullWidthGroupWindow(
     group: ContactGroup,
