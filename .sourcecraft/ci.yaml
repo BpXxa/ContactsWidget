@@ -1,0 +1,25 @@
+on:
+  push:
+    - workflows: [build-android-apk]
+      filter:
+        branches: ["main", "master"]
+
+workflows:
+  build-android-apk:
+    inputs:
+      build_type:
+        type: string
+        required: false
+        default: "debug"
+        description: "Тип сборки APK"
+    tasks:
+      - name: assemble-debug
+        cubes:
+          - name: build-apk
+            image: thyrlian/android-sdk:latest
+            script:
+              - chmod +x ./gradlew
+              - ./gradlew assembleDebug
+            artifacts:
+              paths:
+                - app/build/outputs/apk/debug/app-debug.apk
