@@ -35,6 +35,7 @@ import java.util.UUID
 object AppPrefs {
     private const val PREFS_NAME = "contacts_strip_prefs"
     private const val KEY_ALIGN_RIGHT = "align_right"
+    private const val KEY_LAST_GROUP_ID = "last_group_id"
 
     fun isAlignedRight(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,16 +48,17 @@ object AppPrefs {
             .putBoolean(KEY_ALIGN_RIGHT, alignRight)
             .apply()
     }
-}
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                SettingsScreen(onClose = { finish() })
-            }
-        }
+    fun getLastGroupId(context: Context): String? {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_GROUP_ID, null)
+    }
+
+    fun setLastGroupId(context: Context, groupId: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_GROUP_ID, groupId)
+            .apply()
     }
 }
 

@@ -5,14 +5,19 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,7 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -28,20 +35,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class OverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,8 +76,8 @@ class OverlayActivity : ComponentActivity() {
                 var groups by remember { mutableStateOf(initialGroups) }
 
                 SideEffect {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                        val exclusionWidth = with(density) { 80.dp.roundToPx() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val exclusionWidth = with(density) { 90.dp.roundToPx() }
                         val rect = if (isAlignedRight) {
                             Rect(screenWidthPx.toInt() - exclusionWidth, 0, screenWidthPx.toInt(), screenHeightPx.toInt())
                         } else {
@@ -86,12 +97,10 @@ class OverlayActivity : ComponentActivity() {
                         finishWithoutAnimation()
                     },
                     onSelectPhone = { groupId, contactId, phoneIndex ->
-                        // Запоминаем выбранный номер в памяти и обновляем экран
                         ContactsRepository.updateActivePhone(this@OverlayActivity, groupId, contactId, phoneIndex)
                         groups = ContactsRepository.loadGroups(this@OverlayActivity)
                     },
                     onCallClick = { groupId, contact ->
-                        // Фиксируем номер, по которому позвонили последним
                         ContactsRepository.updateActivePhone(
                             this@OverlayActivity,
                             groupId,
@@ -175,15 +184,37 @@ class OverlayActivity : ComponentActivity() {
                 } catch (_: Exception) {
                     Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
                 }
-                } else {
-                    Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
-                }
+            } else {
+                Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
             }
-        } // <--- закрывает метод openMessenger
-    } // <--- закрывает класс OverlayActivity (её не хватило)
+        }
+    }
+}
+private fun triggerTickVibration(context: Context, isStrong: Boolean = false) {
+    try {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            manager?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator?.hasVibrator() == true) {
+            val duration = if (isStrong) 30L else 16L
+            val amplitude = if (isStrong) 220 else 130
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(duration)
+            }
+        }
+    } catch (_: Exception) {
+    }
+}
 
-    @Composable
-    fun OverlayScreen(
+@Composable
+fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
     screenHeightPx: Float,
@@ -198,32 +229,28 @@ class OverlayActivity : ComponentActivity() {
         return
     }
 
+    val context = LocalContext.current
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
 
-    val stripHeightDp = 300.dp
-    val stripHeightPx = with(density) { stripHeightDp.toPx() }
-    val minRangePx = with(density) { 40.dp.toPx() }
+    val gearHeightDp = 310.dp
+    val stepPx = with(density) { 46.dp.toPx() }
+    val pullThresholdPx = with(density) { 52.dp.toPx() }
 
-    val centerY = screenHeightPx / 2f
-    val stripTop = centerY - stripHeightPx / 2f
-    val stripBottom = centerY + stripHeightPx / 2f
-
-    var isDragging by remember { mutableStateOf(false) }
-    var startY by remember { mutableFloatStateOf(centerY) }
-    var fingerY by remember { mutableFloatStateOf(centerY) }
-    var activeGroupIndex by remember { mutableIntStateOf(0) }
-    var openedGroupId by remember { mutableStateOf<String?>(null) }
-
-    // Всегда берем актуальную версию открытой группы из списка groups (чтобы сразу обновлялся выбранный номер)
-    val openedGroup = remember(groups, openedGroupId) {
-        groups.find { it.id == openedGroupId }
+    // Восстанавливаем последнюю выбранную группу при открытии
+    var activeGroupIndex by remember(groups) {
+        val savedId = AppPrefs.getLastGroupId(context)
+        val foundIdx = groups.indexOfFirst { it.id == savedId }
+        mutableIntStateOf(if (foundIdx >= 0) foundIdx else 0)
     }
 
-    LaunchedEffect(activeGroupIndex, isDragging) {
-        if (isDragging) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
+    var openedGroupId by remember { mutableStateOf<String?>(null) }
+    var wheelAngleDeg by remember { mutableFloatStateOf(0f) }
+    var dragAccumY by remember { mutableFloatStateOf(0f) }
+    var dragAccumX by remember { mutableFloatStateOf(0f) }
+    var isPulledOut by remember { mutableStateOf(false) }
+
+    val openedGroup = remember(groups, openedGroupId) {
+        groups.find { it.id == openedGroupId }
     }
 
     val scrimColor = if (openedGroup != null) Color.Black.copy(alpha = 0.45f) else Color.Transparent
@@ -239,10 +266,10 @@ class OverlayActivity : ComponentActivity() {
             )
     ) {
         if (openedGroup == null) {
+            // Правый или левый блок: шестерёнка настроек + анимированное зубчатое колесо
             Column(
                 modifier = Modifier
-                    .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .padding(horizontal = 12.dp),
+                    .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -251,6 +278,7 @@ class OverlayActivity : ComponentActivity() {
                     color = Color(0xFF2B2D30),
                     shadowElevation = 6.dp,
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .size(40.dp)
                         .clickable(onClick = onOpenSettings)
                 ) {
@@ -264,131 +292,167 @@ class OverlayActivity : ComponentActivity() {
                     }
                 }
 
+                // Зона захвата пальца и отрисовки вращающейся шестерёнки
                 Box(
                     modifier = Modifier
-                        .width(44.dp)
-                        .height(stripHeightDp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF2B2D30))
-                        .pointerInput(groups) {
-                            detectVerticalDragGestures(
-                                onDragStart = { offset ->
-                                    isDragging = true
-                                    startY = stripTop + offset.y
-                                    fingerY = startY
+                        .width(68.dp)
+                        .height(gearHeightDp)
+                        .pointerInput(groups, isAlignedRight) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    dragAccumY = 0f
+                                    dragAccumX = 0f
+                                    isPulledOut = false
+                                    triggerTickVibration(context, isStrong = false)
                                 },
-                                onVerticalDrag = { change, _ ->
+                                onDrag = { change, dragAmount ->
                                     change.consume()
-                                    fingerY = stripTop + change.position.y
-                                    val delta = fingerY - startY
+                                    dragAccumY += dragAmount.y
+                                    dragAccumX += dragAmount.x
 
-                                    val distanceToEdge = if (delta >= 0f) {
-                                        (stripBottom - startY).coerceAtLeast(minRangePx)
-                                    } else {
-                                        (startY - stripTop).coerceAtLeast(minRangePx)
+                                    // Вращаем шестерёнку пропорционально движению пальца
+                                    val rotationSign = if (isAlignedRight) -1f else 1f
+                                    wheelAngleDeg += (dragAmount.y / stepPx) * 22f * rotationSign
+
+                                    // Круговая карусель групп
+                                    while (dragAccumY >= stepPx) {
+                                        dragAccumY -= stepPx
+                                        activeGroupIndex = (activeGroupIndex + 1) % groups.size
+                                        AppPrefs.setLastGroupId(context, groups[activeGroupIndex].id)
+                                        triggerTickVibration(context, isStrong = false)
+                                    }
+                                    while (dragAccumY <= -stepPx) {
+                                        dragAccumY += stepPx
+                                        activeGroupIndex = (activeGroupIndex - 1 + groups.size) % groups.size
+                                        AppPrefs.setLastGroupId(context, groups[activeGroupIndex].id)
+                                        triggerTickVibration(context, isStrong = false)
                                     }
 
-                                    val progress = (abs(delta) / distanceToEdge).coerceIn(0f, 1f)
-                                    activeGroupIndex = (progress * groups.lastIndex).roundToInt()
+                                    // Проверка горизонтального вытягивания вбок (к центру экрана)
+                                    val inwardPull = if (isAlignedRight) -dragAccumX else dragAccumX
+                                    val nowPulled = inwardPull >= pullThresholdPx
+                                    if (nowPulled != isPulledOut) {
+                                        isPulledOut = nowPulled
+                                        triggerTickVibration(context, isStrong = nowPulled)
+                                    }
                                 },
                                 onDragEnd = {
-                                    isDragging = false
-                                    openedGroupId = groups[activeGroupIndex].id
+                                    if (isPulledOut) {
+                                        val selected = groups[activeGroupIndex]
+                                        AppPrefs.setLastGroupId(context, selected.id)
+                                        openedGroupId = selected.id
+                                    }
+                                    isPulledOut = false
+                                    dragAccumX = 0f
+                                    dragAccumY = 0f
                                 },
                                 onDragCancel = {
-                                    isDragging = false
+                                    isPulledOut = false
+                                    dragAccumX = 0f
+                                    dragAccumY = 0f
                                 }
                             )
-                        },
-                    contentAlignment = Alignment.Center
+                        }
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(vertical = 24.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    AnimatedGearWheel(
+                        angleDegrees = wheelAngleDeg,
+                        isAlignedRight = isAlignedRight,
+                        isPulledOut = isPulledOut,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Плавающий блок: название текущей группы + мини-превью контактов (всегда виден при открытии)
+            val activeGroup = groups[activeGroupIndex]
+            val previewContacts = activeGroup.contacts.take(4)
+            val extraCount = activeGroup.contacts.size - previewContacts.size
+
+            Column(
+                horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
+                    .offset {
+                        val baseOffsetPx = with(density) { 78.dp.roundToPx() }
+                        val extraPullPx = if (isPulledOut) with(density) { 14.dp.roundToPx() } else 0
+                        val totalX = baseOffsetPx + extraPullPx
+                        IntOffset(if (isAlignedRight) -totalX else totalX, 0)
+                    }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isPulledOut) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.clickable {
+                        AppPrefs.setLastGroupId(context, activeGroup.id)
+                        openedGroupId = activeGroup.id
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
-                        groups.forEachIndexed { index, _ ->
-                            val isSelected = isDragging && index == activeGroupIndex
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isSelected) 12.dp else 7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) Color.White
-                                        else Color(0xFFE0E2E6).copy(alpha = 0.45f)
-                                    )
+                        if (isAlignedRight) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = null,
+                                tint = if (isPulledOut) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = activeGroup.title,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPulledOut) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (!isAlignedRight) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowForward,
+                                contentDescription = null,
+                                tint = if (isPulledOut) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
-            }
 
-            if (isDragging) {
-                val activeGroup = groups[activeGroupIndex]
-                val previewContacts = activeGroup.contacts.take(4)
-                val extraCount = activeGroup.contacts.size - previewContacts.size
-
-                Column(
-                    horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
-                        .offset {
-                            val xOffset = with(density) { if (isAlignedRight) (-68).dp.roundToPx() else 68.dp.roundToPx() }
-                            val maxBlockHeightPx = with(density) { 260.dp.toPx() }
-                            val yOffset = (fingerY - with(density) { 24.dp.toPx() })
-                                .roundToInt()
-                                .coerceIn(40, (screenHeightPx - maxBlockHeightPx).roundToInt().coerceAtLeast(40))
-                            IntOffset(xOffset, yOffset)
-                        }
-                ) {
+                previewContacts.forEach { contact ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shadowElevation = 8.dp
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.clickable {
+                            AppPrefs.setLastGroupId(context, activeGroup.id)
+                            openedGroupId = activeGroup.id
+                        }
                     ) {
                         Text(
-                            text = activeGroup.title,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = contact.name,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
 
-                    previewContacts.forEach { contact ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
-                            shadowElevation = 4.dp
-                        ) {
-                            Text(
-                                text = contact.name,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (extraCount > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                            shadowElevation = 2.dp
-                        ) {
-                            Text(
-                                text = "+ ещё $extraCount",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                if (extraCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                        shadowElevation = 2.dp
+                    ) {
+                        Text(
+                            text = "+ ещё $extraCount",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -402,6 +466,74 @@ class OverlayActivity : ComponentActivity() {
                 onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
                 onMessengerClick = { contact, channel -> onMessengerClick(openedGroup.id, contact, channel) },
                 modifier = Modifier.align(Alignment.Center)
+            )
+        }
+    }
+}
+@Composable
+fun AnimatedGearWheel(
+    angleDegrees: Float,
+    isAlignedRight: Boolean,
+    isPulledOut: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val gearBodyColor = if (isPulledOut) MaterialTheme.colorScheme.primary else Color(0xFF2B2D30)
+    val toothHighlightColor = if (isPulledOut) Color.White else Color(0xFF8E9297)
+
+    Canvas(modifier = modifier) {
+        val radius = size.height * 0.72f
+        val toothHeight = 14.dp.toPx()
+        val teethCount = 24
+
+        // Центр крупного зубчатого колеса вынесен за край экрана, чтобы выступала дуга с зубцами
+        val centerX = if (isAlignedRight) {
+            size.width + radius - 42.dp.toPx()
+        } else {
+            -radius + 42.dp.toPx()
+        }
+        val centerY = size.height / 2f
+
+        rotate(degrees = angleDegrees, pivot = Offset(centerX, centerY)) {
+            val gearPath = Path()
+            val stepRad = (2.0 * PI / teethCount).toFloat()
+
+            for (i in 0 until teethCount) {
+                val baseAngle = i * stepRad
+                val a1 = baseAngle
+                val a2 = baseAngle + stepRad * 0.22f
+                val a3 = baseAngle + stepRad * 0.34f
+                val a4 = baseAngle + stepRad * 0.66f
+                val a5 = baseAngle + stepRad * 0.78f
+
+                val rInner = radius - toothHeight
+                val rOuter = radius
+
+                val p1 = Offset(centerX + rInner * cos(a1), centerY + rInner * sin(a1))
+                val p2 = Offset(centerX + rInner * cos(a2), centerY + rInner * sin(a2))
+                val p3 = Offset(centerX + rOuter * cos(a3), centerY + rOuter * sin(a3))
+                val p4 = Offset(centerX + rOuter * cos(a4), centerY + rOuter * sin(a4))
+                val p5 = Offset(centerX + rInner * cos(a5), centerY + rInner * sin(a5))
+
+                if (i == 0) gearPath.moveTo(p1.x, p1.y) else gearPath.lineTo(p1.x, p1.y)
+                gearPath.lineTo(p2.x, p2.y)
+                gearPath.lineTo(p3.x, p3.y)
+                gearPath.lineTo(p4.x, p4.y)
+                gearPath.lineTo(p5.x, p5.y)
+            }
+            gearPath.close()
+
+            drawPath(path = gearPath, color = gearBodyColor)
+
+            // Декоративное внутреннее кольцо и спицы для эффекта настоящего механизма
+            drawCircle(
+                color = toothHighlightColor.copy(alpha = 0.25f),
+                radius = radius - toothHeight - 16.dp.toPx(),
+                center = Offset(centerX, centerY)
+            )
+            drawCircle(
+                color = gearBodyColor,
+                radius = radius - toothHeight - 24.dp.toPx(),
+                center = Offset(centerX, centerY)
             )
         }
     }
@@ -457,7 +589,6 @@ fun FullWidthGroupWindow(
         }
     }
 }
-
 @Composable
 fun ContactRow(
     contact: ContactItem,
