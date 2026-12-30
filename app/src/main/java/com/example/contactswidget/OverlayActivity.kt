@@ -175,13 +175,15 @@ class OverlayActivity : ComponentActivity() {
                 } catch (_: Exception) {
                     Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
+                }
             }
-        }
-    }
-@Composable
-fun OverlayScreen(
+        } // <--- закрывает метод openMessenger
+    } // <--- закрывает класс OverlayActivity (её не хватило)
+
+    @Composable
+    fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
     screenHeightPx: Float,
