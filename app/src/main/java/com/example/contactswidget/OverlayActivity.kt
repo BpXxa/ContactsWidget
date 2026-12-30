@@ -20,8 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,7 +50,7 @@ class OverlayActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
-        val groups = ContactsRepository.loadGroups(this)
+        val initialGroups = ContactsRepository.loadGroups(this)
 
         setContent {
             MaterialTheme {
@@ -62,6 +62,7 @@ class OverlayActivity : ComponentActivity() {
                 val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
                 val isAlignedRight = remember { AppPrefs.isAlignedRight(this@OverlayActivity) }
+                var groups by remember { mutableStateOf(initialGroups) }
 
                 SideEffect {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -84,12 +85,30 @@ class OverlayActivity : ComponentActivity() {
                         startActivity(Intent(this@OverlayActivity, MainActivity::class.java))
                         finishWithoutAnimation()
                     },
-                    onCallClick = { contact ->
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.phone}"))
+                    onSelectPhone = { groupId, contactId, phoneIndex ->
+                        // Запоминаем выбранный номер в памяти и обновляем экран
+                        ContactsRepository.updateActivePhone(this@OverlayActivity, groupId, contactId, phoneIndex)
+                        groups = ContactsRepository.loadGroups(this@OverlayActivity)
+                    },
+                    onCallClick = { groupId, contact ->
+                        // Фиксируем номер, по которому позвонили последним
+                        ContactsRepository.updateActivePhone(
+                            this@OverlayActivity,
+                            groupId,
+                            contact.id,
+                            contact.selectedPhoneIndex
+                        )
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.activePhone}"))
                         startActivity(dialIntent)
                         finishWithoutAnimation()
                     },
-                    onMessengerClick = { contact, channel ->
+                    onMessengerClick = { groupId, contact, channel ->
+                        ContactsRepository.updateActivePhone(
+                            this@OverlayActivity,
+                            groupId,
+                            contact.id,
+                            contact.selectedPhoneIndex
+                        )
                         openMessenger(this@OverlayActivity, contact, channel)
                         finishWithoutAnimation()
                     }
@@ -110,28 +129,36 @@ class OverlayActivity : ComponentActivity() {
     }
 
     private fun openMessenger(context: Context, contact: ContactItem, channel: MessengerChannel) {
-        val cleanPhone = contact.phone.filter { it.isDigit() }
+        val rawDigits = contact.activePhone.filter { it.isDigit() }
+        val cleanPhone = if (rawDigits.length == 11 && rawDigits.startsWith("8")) {
+            "7" + rawDigits.substring(1)
+        } else {
+            rawDigits
+        }
+
+        val tgUri = Uri.Builder()
+            .scheme("https")
+            .authority("t.me")
+            .appendPath("+$cleanPhone")
+            .build()
+
         val intent = when (channel) {
             MessengerChannel.TELEGRAM -> {
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me")).apply {
+                Intent(Intent.ACTION_VIEW, tgUri).apply {
                     setPackage("org.telegram.messenger")
                 }
             }
             MessengerChannel.MAX -> {
-                // Попытка открыть чат MAX по номеру или запустить приложение
                 packageManager.getLaunchIntentForPackage("ru.oneme.app")
-                    ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://max.ru"))
+                    ?: Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("https").authority("max.ru").build())
             }
             MessengerChannel.RUSAL_PULSE -> {
-                // Запуск корпоративного приложения РусалПульс (или поиск по установленным пакетам)
                 val pulsePkg = packageManager.getInstalledPackages(0)
-                    .firstOrNull { it.packageName.contains("rusal", ignoreCase = true) || it.packageName.contains("pulse", ignoreCase = true) }
-                    ?.packageName
-                if (pulsePkg != null) {
-                    packageManager.getLaunchIntentForPackage(pulsePkg)
-                } else {
-                    null
-                }
+                    .firstOrNull {
+                        it.packageName.contains("rusal", ignoreCase = true) ||
+                            it.packageName.contains("pulse", ignoreCase = true)
+                    }?.packageName
+                if (pulsePkg != null) packageManager.getLaunchIntentForPackage(pulsePkg) else null
             }
         }
 
@@ -142,10 +169,9 @@ class OverlayActivity : ComponentActivity() {
                 Toast.makeText(context, "${channel.label} не установлен", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            // Запасной вариант для Telegram, если установлен альтернативный клиент (Plus, Nekogram и т.д.)
             if (channel == MessengerChannel.TELEGRAM) {
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me")))
+                    startActivity(Intent(Intent.ACTION_VIEW, tgUri))
                 } catch (_: Exception) {
                     Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
                 }
@@ -154,7 +180,6 @@ class OverlayActivity : ComponentActivity() {
             }
         }
     }
-}
 @Composable
 fun OverlayScreen(
     groups: List<ContactGroup>,
@@ -162,8 +187,9 @@ fun OverlayScreen(
     screenHeightPx: Float,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCallClick: (ContactItem) -> Unit,
-    onMessengerClick: (ContactItem, MessengerChannel) -> Unit
+    onSelectPhone: (groupId: String, contactId: String, phoneIndex: Int) -> Unit,
+    onCallClick: (groupId: String, ContactItem) -> Unit,
+    onMessengerClick: (groupId: String, ContactItem, MessengerChannel) -> Unit
 ) {
     if (groups.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -185,9 +211,13 @@ fun OverlayScreen(
     var startY by remember { mutableFloatStateOf(centerY) }
     var fingerY by remember { mutableFloatStateOf(centerY) }
     var activeGroupIndex by remember { mutableIntStateOf(0) }
-    var openedGroup by remember { mutableStateOf<ContactGroup?>(null) }
+    var openedGroupId by remember { mutableStateOf<String?>(null) }
 
-    // Лёгкая тактильная вибрация при переключении группы пальцем
+    // Всегда берем актуальную версию открытой группы из списка groups (чтобы сразу обновлялся выбранный номер)
+    val openedGroup = remember(groups, openedGroupId) {
+        groups.find { it.id == openedGroupId }
+    }
+
     LaunchedEffect(activeGroupIndex, isDragging) {
         if (isDragging) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -207,7 +237,6 @@ fun OverlayScreen(
             )
     ) {
         if (openedGroup == null) {
-            // Контейнер полоски у выбранного края экрана (справа или слева)
             Column(
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
@@ -215,7 +244,6 @@ fun OverlayScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Кнопка шестерёнки для перехода в настройки
                 Surface(
                     shape = CircleShape,
                     color = Color(0xFF2B2D30),
@@ -234,7 +262,6 @@ fun OverlayScreen(
                     }
                 }
 
-                // Непрозрачная вертикальная полоска для скролла групп
                 Box(
                     modifier = Modifier
                         .width(44.dp)
@@ -247,7 +274,6 @@ fun OverlayScreen(
                                     isDragging = true
                                     startY = stripTop + offset.y
                                     fingerY = startY
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 },
                                 onVerticalDrag = { change, _ ->
                                     change.consume()
@@ -265,7 +291,7 @@ fun OverlayScreen(
                                 },
                                 onDragEnd = {
                                     isDragging = false
-                                    openedGroup = groups[activeGroupIndex]
+                                    openedGroupId = groups[activeGroupIndex].id
                                 },
                                 onDragCancel = {
                                     isDragging = false
@@ -297,11 +323,10 @@ fun OverlayScreen(
                 }
             }
 
-            // Плавающий блок: плашка группы + мини-превью контактов
             if (isDragging) {
                 val activeGroup = groups[activeGroupIndex]
                 val previewContacts = activeGroup.contacts.take(4)
-                val extraCount = (activeGroup.contacts.size - previewContacts.size).coerceAtLeast(0)
+                val extraCount = activeGroup.contacts.size - previewContacts.size
 
                 Column(
                     horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
@@ -310,13 +335,13 @@ fun OverlayScreen(
                         .align(if (isAlignedRight) Alignment.TopEnd else Alignment.TopStart)
                         .offset {
                             val xOffset = with(density) { if (isAlignedRight) (-68).dp.roundToPx() else 68.dp.roundToPx() }
-                            // Не даём блоку с превью уехать за нижний край экрана
-                            val maxOffsetY = (screenHeightPx - with(density) { 210.dp.toPx() }).roundToInt().coerceAtLeast(40)
-                            val yOffset = (fingerY - with(density) { 24.dp.toPx() }).roundToInt().coerceIn(40, maxOffsetY)
+                            val maxBlockHeightPx = with(density) { 260.dp.toPx() }
+                            val yOffset = (fingerY - with(density) { 24.dp.toPx() })
+                                .roundToInt()
+                                .coerceIn(40, (screenHeightPx - maxBlockHeightPx).roundToInt().coerceAtLeast(40))
                             IntOffset(xOffset, yOffset)
                         }
                 ) {
-                    // Плашка с названием активной группы
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -331,107 +356,111 @@ fun OverlayScreen(
                         )
                     }
 
-                    // Привязанный список-превью контактов этой группы в том же стиле
-                    if (previewContacts.isNotEmpty()) {
+                    previewContacts.forEach { contact ->
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                            shadowElevation = 6.dp
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
+                            shadowElevation = 4.dp
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                previewContacts.forEach { contact ->
-                                    Text(
-                                        text = contact.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (extraCount > 0) {
-                                    Text(
-                                        text = "+ ещё $extraCount",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
+                            Text(
+                                text = contact.name,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (extraCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                            shadowElevation = 2.dp
+                        ) {
+                            Text(
+                                text = "+ ещё $extraCount",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         } else {
-          // Окно со списком выбранной группы на всю ширину экрана
-          FullWidthGroupWindow(
-              group = openedGroup!!,
-              isAlignedRight = isAlignedRight,
-              onCallClick = onCallClick,
-              onMessengerClick = onMessengerClick,
-              modifier = Modifier.align(Alignment.Center)
-          )
-      }
-  }
+            FullWidthGroupWindow(
+                group = openedGroup,
+                isAlignedRight = isAlignedRight,
+                onSelectPhone = { contactId, phoneIndex ->
+                    onSelectPhone(openedGroup.id, contactId, phoneIndex)
+                },
+                onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
+                onMessengerClick = { contact, channel -> onMessengerClick(openedGroup.id, contact, channel) },
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+    }
 }
 
 @Composable
 fun FullWidthGroupWindow(
-  group: ContactGroup,
-  isAlignedRight: Boolean,
-  onCallClick: (ContactItem) -> Unit,
-  onMessengerClick: (ContactItem, MessengerChannel) -> Unit,
-  modifier: Modifier = Modifier
+    group: ContactGroup,
+    isAlignedRight: Boolean,
+    onSelectPhone: (contactId: String, phoneIndex: Int) -> Unit,
+    onCallClick: (ContactItem) -> Unit,
+    onMessengerClick: (ContactItem, MessengerChannel) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-  Surface(
-      modifier = modifier
-          .fillMaxWidth()
-          .padding(horizontal = 12.dp)
-          .pointerInput(Unit) {},
-      shape = RoundedCornerShape(24.dp),
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 8.dp,
-      shadowElevation = 12.dp
-  ) {
-      Column(
-          modifier = Modifier
-              .fillMaxWidth()
-              .padding(16.dp),
-          horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start
-      ) {
-          Text(
-              text = group.title,
-              fontSize = 20.sp,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
-          )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .pointerInput(Unit) {},
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start
+        ) {
+            Text(
+                text = group.title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
+            )
 
-          LazyColumn(
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.fillMaxWidth()
-          ) {
-              items(group.contacts) { contact ->
-                  ContactRow(
-                      contact = contact,
-                      isAlignedRight = isAlignedRight,
-                      onCallClick = { onCallClick(contact) },
-                      onMessengerClick = { channel -> onMessengerClick(contact, channel) }
-                  )
-              }
-          }
-      }
-  }
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(group.contacts, key = { it.id }) { contact ->
+                    ContactRow(
+                        contact = contact,
+                        isAlignedRight = isAlignedRight,
+                        onSelectPhone = { phoneIndex -> onSelectPhone(contact.id, phoneIndex) },
+                        onCallClick = { onCallClick(contact) },
+                        onMessengerClick = { channel -> onMessengerClick(contact, channel) }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 fun ContactRow(
     contact: ContactItem,
     isAlignedRight: Boolean,
+    onSelectPhone: (Int) -> Unit,
     onCallClick: () -> Unit,
     onMessengerClick: (MessengerChannel) -> Unit
 ) {
@@ -445,13 +474,21 @@ fun ContactRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (!isAlignedRight) {
-            // Слева: [Звонок] [Мессенджеры] -> Имя и телефон
             CallButton(onCallClick)
             MessengersRow(contact, onMessengerClick)
-            ContactInfo(contact, Alignment.Start, Modifier.weight(1f))
+            ContactInfoWithPhoneDropdown(
+                contact = contact,
+                alignment = Alignment.Start,
+                onSelectPhone = onSelectPhone,
+                modifier = Modifier.weight(1f)
+            )
         } else {
-            // Справа: Имя и телефон -> [Мессенджеры] [Звонок] (кнопка звонка прямо у правого края под палец)
-            ContactInfo(contact, Alignment.End, Modifier.weight(1f))
+            ContactInfoWithPhoneDropdown(
+                contact = contact,
+                alignment = Alignment.End,
+                onSelectPhone = onSelectPhone,
+                modifier = Modifier.weight(1f)
+            )
             MessengersRow(contact, onMessengerClick)
             CallButton(onCallClick)
         }
@@ -514,11 +551,15 @@ private fun MessengersRow(
 }
 
 @Composable
-private fun ContactInfo(
+private fun ContactInfoWithPhoneDropdown(
     contact: ContactItem,
     alignment: Alignment.Horizontal,
+    onSelectPhone: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    val hasMultiplePhones = contact.phones.size > 1
+
     Column(modifier = modifier, horizontalAlignment = alignment) {
         Text(
             text = contact.name,
@@ -527,11 +568,59 @@ private fun ContactInfo(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            text = contact.phone,
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
+
+        Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(
+                        if (hasMultiplePhones) {
+                            Modifier.clickable { expanded = true }
+                        } else Modifier
+                    )
+                    .padding(vertical = 2.dp, horizontal = 2.dp)
+            ) {
+                Text(
+                    text = contact.activePhone,
+                    fontSize = 13.sp,
+                    color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
+                if (hasMultiplePhones) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = "Выбрать номер",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (hasMultiplePhones) {
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    contact.phones.forEachIndexed { index, phone ->
+                        val isCurrent = index == contact.selectedPhoneIndex
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = phone,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                onSelectPhone(index)
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }

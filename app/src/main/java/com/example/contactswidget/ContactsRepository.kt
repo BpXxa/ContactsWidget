@@ -13,9 +13,13 @@ enum class MessengerChannel(val label: String, val shortCode: String) {
 data class ContactItem(
     val id: String,
     val name: String,
-    val phone: String,
+    val phones: List<String>,
+    val selectedPhoneIndex: Int = 0,
     val channels: List<MessengerChannel> = emptyList()
-)
+) {
+    val activePhone: String
+        get() = phones.getOrElse(selectedPhoneIndex) { phones.firstOrNull().orEmpty() }
+}
 
 data class ContactGroup(
     val id: String,
@@ -55,11 +59,29 @@ object ContactsRepository {
                             MessengerChannel.entries.find { it.name == name }?.let { channels.add(it) }
                         }
                     }
+
+                    // Читаем список номеров (с поддержкой старого формата "phone")
+                    val phones = mutableListOf<String>()
+                    val phonesArray = cObj.optJSONArray("phones")
+                    if (phonesArray != null) {
+                        for (p in 0 until phonesArray.length()) {
+                            val num = phonesArray.optString(p)
+                            if (num.isNotBlank()) phones.add(num)
+                        }
+                    } else {
+                        val legacyPhone = cObj.optString("phone", "")
+                        if (legacyPhone.isNotBlank()) phones.add(legacyPhone)
+                    }
+
+                    val savedIndex = cObj.optInt("selectedPhoneIndex", 0)
+                        .coerceIn(0, (phones.size - 1).coerceAtLeast(0))
+
                     contacts.add(
                         ContactItem(
                             id = cObj.optString("id", "$i-$j"),
                             name = cObj.getString("name"),
-                            phone = cObj.getString("phone"),
+                            phones = phones.ifEmpty { listOf("") },
+                            selectedPhoneIndex = savedIndex,
                             channels = channels
                         )
                     )
@@ -90,7 +112,10 @@ object ContactsRepository {
                     val cObj = JSONObject().apply {
                         put("id", contact.id)
                         put("name", contact.name)
-                        put("phone", contact.phone)
+                        put("selectedPhoneIndex", contact.selectedPhoneIndex)
+                        val phonesArray = JSONArray()
+                        contact.phones.forEach { phonesArray.put(it) }
+                        put("phones", phonesArray)
                         val chArray = JSONArray()
                         contact.channels.forEach { chArray.put(it.name) }
                         put("channels", chArray)
@@ -108,31 +133,40 @@ object ContactsRepository {
             .apply()
     }
 
+    // Запоминаем последний выбранный или использованный номер контакта
+    fun updateActivePhone(context: Context, groupId: String, contactId: String, newPhoneIndex: Int) {
+        val currentGroups = loadGroups(context)
+        val updated = currentGroups.map { group ->
+            if (group.id != groupId) {
+                group
+            } else {
+                group.copy(
+                    contacts = group.contacts.map { contact ->
+                        if (contact.id == contactId) {
+                            val safeIndex = newPhoneIndex.coerceIn(0, (contact.phones.size - 1).coerceAtLeast(0))
+                            contact.copy(selectedPhoneIndex = safeIndex)
+                        } else contact
+                    }
+                )
+            }
+        }
+        saveGroups(context, updated)
+    }
+
     private fun getDefaultGroups(): List<ContactGroup> = listOf(
         ContactGroup(
             id = "family",
             title = "Семья",
             contacts = listOf(
-                ContactItem("1", "Мама", "+79001112233", listOf(MessengerChannel.TELEGRAM, MessengerChannel.MAX)),
-                ContactItem("2", "Брат", "+79002223344", listOf(MessengerChannel.TELEGRAM)),
-                ContactItem("3", "Жена", "+79003334455", listOf(MessengerChannel.TELEGRAM, MessengerChannel.MAX))
+                ContactItem("1", "Мама", listOf("+79001112233", "+74951112233"), 0, listOf(MessengerChannel.TELEGRAM, MessengerChannel.MAX)),
+                ContactItem("2", "Брат", listOf("+79002223344"), 0, listOf(MessengerChannel.TELEGRAM))
             )
         ),
         ContactGroup(
             id = "work",
             title = "Работа",
             contacts = listOf(
-                ContactItem("4", "Алексей (Мастер)", "+79004445566", listOf(MessengerChannel.RUSAL_PULSE, MessengerChannel.TELEGRAM)),
-                ContactItem("5", "Елена Кадры", "+79005556677", listOf(MessengerChannel.RUSAL_PULSE)),
-                ContactItem("6", "Диспетчер", "+79006667788", listOf(MessengerChannel.RUSAL_PULSE, MessengerChannel.MAX))
-            )
-        ),
-        ContactGroup(
-            id = "friends",
-            title = "Друзья",
-            contacts = listOf(
-                ContactItem("7", "Димон", "+79007778899", listOf(MessengerChannel.TELEGRAM, MessengerChannel.MAX)),
-                ContactItem("8", "Саня", "+79008889900", listOf(MessengerChannel.TELEGRAM))
+                ContactItem("4", "Алексей (Мастер)", listOf("+79004445566", "+73912223344"), 0, listOf(MessengerChannel.RUSAL_PULSE, MessengerChannel.TELEGRAM))
             )
         )
     )
