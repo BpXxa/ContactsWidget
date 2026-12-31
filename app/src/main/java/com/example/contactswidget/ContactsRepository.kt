@@ -24,16 +24,87 @@ object ContactsRepository {
     private const val PREFS_NAME = "contacts_strip_data"
     private const val KEY_GROUPS_JSON = "groups_json"
 
-    fun loadGroups(context: Context): List<ContactGroup> {
+    private var cachedGroups: List<ContactGroup>? = null
+    private var isDirty: Boolean = false
+
+    fun getGroups(context: Context): List<ContactGroup> {
+        cachedGroups?.let { return it }
+
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString(KEY_GROUPS_JSON, null)
 
-        if (rawJson.isNullOrBlank()) {
-            val defaults = getDefaultGroups()
-            saveGroups(context, defaults)
-            return defaults
+        val loaded = if (rawJson.isNullOrBlank()) {
+            isDirty = true
+            getDefaultGroups()
+        } else {
+            parseJson(rawJson)
         }
 
+        cachedGroups = loaded
+        return loaded
+    }
+
+    fun updateGroupsInMemory(groups: List<ContactGroup>) {
+        cachedGroups = groups
+        isDirty = true
+    }
+
+    fun updateActivePhoneInMemory(groupId: String, contactId: String, newPhoneIndex: Int): List<ContactGroup> {
+        val current = cachedGroups ?: return emptyList()
+        val updated = current.map { group ->
+            if (group.id != groupId) {
+                group
+            } else {
+                group.copy(
+                    contacts = group.contacts.map { contact ->
+                        if (contact.id == contactId) {
+                            val safeIndex = newPhoneIndex.coerceIn(0, (contact.phones.size - 1).coerceAtLeast(0))
+                            contact.copy(selectedPhoneIndex = safeIndex)
+                        } else contact
+                    }
+                )
+            }
+        }
+        cachedGroups = updated
+        isDirty = true
+        return updated
+    }
+
+    fun flushToDisk(context: Context) {
+        val groupsToSave = cachedGroups ?: return
+        if (!isDirty) return
+
+        val jsonArray = JSONArray()
+        groupsToSave.forEach { group ->
+            val groupObj = JSONObject().apply {
+                put("id", group.id)
+                put("title", group.title)
+                val contactsArray = JSONArray()
+                group.contacts.forEach { contact ->
+                    val cObj = JSONObject().apply {
+                        put("id", contact.id)
+                        put("name", contact.name)
+                        put("selectedPhoneIndex", contact.selectedPhoneIndex)
+                        val phonesArray = JSONArray()
+                        contact.phones.forEach { phonesArray.put(it) }
+                        put("phones", phonesArray)
+                    }
+                    contactsArray.put(cObj)
+                }
+                put("contacts", contactsArray)
+            }
+            jsonArray.put(groupObj)
+        }
+
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_GROUPS_JSON, jsonArray.toString())
+            .apply()
+
+        isDirty = false
+    }
+
+    private fun parseJson(rawJson: String): List<ContactGroup> {
         return try {
             val jsonArray = JSONArray(rawJson)
             val result = mutableListOf<ContactGroup>()
@@ -44,8 +115,6 @@ object ContactsRepository {
 
                 for (j in 0 until contactsArray.length()) {
                     val cObj = contactsArray.getJSONObject(j)
-
-                    // Читаем список номеров (с поддержкой старого формата "phone")
                     val phones = mutableListOf<String>()
                     val phonesArray = cObj.optJSONArray("phones")
                     if (phonesArray != null) {
@@ -83,54 +152,6 @@ object ContactsRepository {
         } catch (e: Exception) {
             getDefaultGroups()
         }
-    }
-
-    fun saveGroups(context: Context, groups: List<ContactGroup>) {
-        val jsonArray = JSONArray()
-        groups.forEach { group ->
-            val groupObj = JSONObject().apply {
-                put("id", group.id)
-                put("title", group.title)
-                val contactsArray = JSONArray()
-                group.contacts.forEach { contact ->
-                    val cObj = JSONObject().apply {
-                        put("id", contact.id)
-                        put("name", contact.name)
-                        put("selectedPhoneIndex", contact.selectedPhoneIndex)
-                        val phonesArray = JSONArray()
-                        contact.phones.forEach { phonesArray.put(it) }
-                        put("phones", phonesArray)
-                    }
-                    contactsArray.put(cObj)
-                }
-                put("contacts", contactsArray)
-            }
-            jsonArray.put(groupObj)
-        }
-
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_GROUPS_JSON, jsonArray.toString())
-            .apply()
-    }
-
-    fun updateActivePhone(context: Context, groupId: String, contactId: String, newPhoneIndex: Int) {
-        val currentGroups = loadGroups(context)
-        val updated = currentGroups.map { group ->
-            if (group.id != groupId) {
-                group
-            } else {
-                group.copy(
-                    contacts = group.contacts.map { contact ->
-                        if (contact.id == contactId) {
-                            val safeIndex = newPhoneIndex.coerceIn(0, (contact.phones.size - 1).coerceAtLeast(0))
-                            contact.copy(selectedPhoneIndex = safeIndex)
-                        } else contact
-                    }
-                )
-            }
-        }
-        saveGroups(context, updated)
     }
 
     private fun getDefaultGroups(): List<ContactGroup> = listOf(
