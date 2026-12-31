@@ -210,6 +210,7 @@ private fun triggerTickVibration(vibrator: Vibrator?, isStrong: Boolean = false)
     } catch (_: Exception) {
     }
 }
+// --- END OVERLAY PART 1 ---
 @Composable
 fun OverlayScreen(
     groups: List<ContactGroup>,
@@ -229,7 +230,6 @@ fun OverlayScreen(
     val density = LocalDensity.current
     val vibrator = remember(context) { getVibrator(context) }
 
-    // Увеличили шестерёнку на ~20% (было 310.dp и 68.dp)
     val gearHeightDp = 372.dp
     val gearWidthDp = 82.dp
     val stepPx = with(density) { 26.dp.toPx() }
@@ -329,363 +329,355 @@ fun OverlayScreen(
                     )
                 }
             }
+// --- END OVERLAY PART 2 ---
+val activeGroup = groups[safeGroupIndex]
+val previewContacts = activeGroup.contacts.take(4)
+val extraCount = activeGroup.contacts.size - previewContacts.size
 
-            val activeGroup = groups[safeGroupIndex]
-            val previewContacts = activeGroup.contacts.take(4)
-            val extraCount = activeGroup.contacts.size - previewContacts.size
-
-            Column(
-                horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .offset {
-                        val baseOffsetPx = with(density) { 94.dp.roundToPx() }
-                        IntOffset(if (isAlignedRight) -baseOffsetPx else baseOffsetPx, 0)
-                    }
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.clickable {
-                        AppPrefs.setLastGroupId(context, activeGroup.id)
-                        openedGroupId = activeGroup.id
-                    }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                    ) {
-                        if (isAlignedRight) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Text(
-                            text = activeGroup.title,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        if (!isAlignedRight) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                previewContacts.forEach { contact ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.clickable {
-                            AppPrefs.setLastGroupId(context, activeGroup.id)
-                            openedGroupId = activeGroup.id
-                        }
-                    ) {
-                        Text(
-                            text = contact.name,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (extraCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                        shadowElevation = 2.dp
-                    ) {
-                        Text(
-                            text = "+ ещё $extraCount",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+Column(
+    horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = Modifier
+        .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
+        .offset {
+            val baseOffsetPx = with(density) { 94.dp.roundToPx() }
+            IntOffset(if (isAlignedRight) -baseOffsetPx else baseOffsetPx, 0)
+        }
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shadowElevation = 8.dp,
+        modifier = Modifier.clickable {
+            AppPrefs.setLastGroupId(context, activeGroup.id)
+            openedGroupId = activeGroup.id
+        }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            if (isAlignedRight) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-        } else {
-            FullWidthGroupWindow(
-                group = openedGroup,
-                isAlignedRight = isAlignedRight,
-                onSelectPhone = { contactId, phoneIndex ->
-                    onSelectPhone(openedGroup.id, contactId, phoneIndex)
-                },
-                onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
-                onMessageClick = { contact -> onMessageClick(openedGroup.id, contact) },
-                } else {
-                    FullWidthGroupWindow(
-                        group = openedGroup,
-                        isAlignedRight = isAlignedRight,
-                        onSelectPhone = { contactId, phoneIndex ->
-                            onSelectPhone(openedGroup.id, contactId, phoneIndex)
-                        },
-                        onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
-                        onMessageClick = { contact -> onMessageClick(openedGroup.id, contact) },
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
+            Text(
+                text = activeGroup.title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            if (!isAlignedRight) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
-        @Composable
-        fun AnimatedGearWheel(
-            angleDegrees: Float,
-            isAlignedRight: Boolean,
-            modifier: Modifier = Modifier
+    }
+
+    previewContacts.forEach { contact ->
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
+            shadowElevation = 4.dp,
+            modifier = Modifier.clickable {
+                AppPrefs.setLastGroupId(context, activeGroup.id)
+                openedGroupId = activeGroup.id
+            }
         ) {
-            val gearBodyColor = Color(0xFFD8DEE9)
-            val toothOutlineColor = Color(0xFF1E2229)
-            val innerRingColor = Color(0xFF4C566A)
-
-            Box(
-                modifier = modifier.drawWithCache {
-                    val radius = size.height * 0.72f
-                    val toothHeight = 16.dp.toPx()
-                    val teethCount = 24
-
-                    val centerX = if (isAlignedRight) {
-                        size.width + radius - 50.dp.toPx()
-                    } else {
-                        -radius + 50.dp.toPx()
-                    }
-                    val centerY = size.height / 2f
-
-                    val gearPath = Path()
-                    val stepRad = (2.0 * PI / teethCount).toFloat()
-
-                    for (i in 0 until teethCount) {
-                        val baseAngle = i * stepRad
-                        val a1 = baseAngle
-                        val a2 = baseAngle + stepRad * 0.22f
-                        val a3 = baseAngle + stepRad * 0.34f
-                        val a4 = baseAngle + stepRad * 0.66f
-                        val a5 = baseAngle + stepRad * 0.78f
-
-                        val rInner = radius - toothHeight
-                        val rOuter = radius
-
-                        val p1 = Offset(centerX + rInner * cos(a1), centerY + rInner * sin(a1))
-                        val p2 = Offset(centerX + rInner * cos(a2), centerY + rInner * sin(a2))
-                        val p3 = Offset(centerX + rOuter * cos(a3), centerY + rOuter * sin(a3))
-                        val p4 = Offset(centerX + rOuter * cos(a4), centerY + rOuter * sin(a4))
-                        val p5 = Offset(centerX + rInner * cos(a5), centerY + rInner * sin(a5))
-
-                        if (i == 0) gearPath.moveTo(p1.x, p1.y) else gearPath.lineTo(p1.x, p1.y)
-                        gearPath.lineTo(p2.x, p2.y)
-                        gearPath.lineTo(p3.x, p3.y)
-                        gearPath.lineTo(p4.x, p4.y)
-                        gearPath.lineTo(p5.x, p5.y)
-                    }
-                    gearPath.close()
-
-                    val stroke = Stroke(width = 2.dp.toPx())
-                    val outerRingRadius = radius - toothHeight - 18.dp.toPx()
-                    val innerHoleRadius = radius - toothHeight - 28.dp.toPx()
-                    val centerOffset = Offset(centerX, centerY)
-
-                    onDrawBehind {
-                        rotate(degrees = angleDegrees, pivot = centerOffset) {
-                            drawPath(path = gearPath, color = gearBodyColor)
-                            drawPath(path = gearPath, color = toothOutlineColor, style = stroke)
-                            drawCircle(color = innerRingColor, radius = outerRingRadius, center = centerOffset)
-                            drawCircle(color = gearBodyColor, radius = innerHoleRadius, center = centerOffset)
-                        }
-                    }
-                }
+            Text(
+                text = contact.name,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+    }
 
-        @Composable
-        fun FullWidthGroupWindow(
-            group: ContactGroup,
-            isAlignedRight: Boolean,
-            onSelectPhone: (contactId: String, phoneIndex: Int) -> Unit,
-            onCallClick: (ContactItem) -> Unit,
-            onMessageClick: (ContactItem) -> Unit,
-            modifier: Modifier = Modifier
+    if (extraCount > 0) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+            shadowElevation = 2.dp
         ) {
-            val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+            Text(
+                text = "+ ещё $extraCount",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+} else {
+FullWidthGroupWindow(
+    group = openedGroup,
+    isAlignedRight = isAlignedRight,
+    onSelectPhone = { contactId, phoneIndex ->
+        onSelectPhone(openedGroup.id, contactId, phoneIndex)
+    },
+    onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
+    onMessageClick = { contact -> onMessageClick(openedGroup.id, contact) },
+    modifier = Modifier.align(Alignment.Center)
+)
+}
+}
+}
+// --- END OVERLAY PART 3 ---
+@Composable
+fun AnimatedGearWheel(
+    angleDegrees: Float,
+    isAlignedRight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val gearBodyColor = Color(0xFFD8DEE9)
+    val toothOutlineColor = Color(0xFF1E2229)
+    val innerRingColor = Color(0xFF4C566A)
 
-            Surface(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .pointerInput(Unit) {},
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp,
-                shadowElevation = 12.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start
-                ) {
-                    Text(
-                        text = group.title,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
-                    )
+    Box(
+        modifier = modifier.drawWithCache {
+            val radius = size.height * 0.72f
+            val toothHeight = 16.dp.toPx()
+            val teethCount = 24
 
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = maxListHeight)
-                    ) {
-                        items(group.contacts, key = { it.id }) { contact ->
-                            ContactRow(
-                                contact = contact,
-                                isAlignedRight = isAlignedRight,
-                                onSelectPhone = { phoneIndex -> onSelectPhone(contact.id, phoneIndex) },
-                                onCallClick = { onCallClick(contact) },
-                                onMessageClick = { onMessageClick(contact) }
-                            )
-                        }
-                    }
+            val centerX = if (isAlignedRight) {
+                size.width + radius - 50.dp.toPx()
+            } else {
+                -radius + 50.dp.toPx()
+            }
+            val centerY = size.height / 2f
+
+            val gearPath = Path()
+            val stepRad = (2.0 * PI / teethCount).toFloat()
+
+            for (i in 0 until teethCount) {
+                val baseAngle = i * stepRad
+                val a1 = baseAngle
+                val a2 = baseAngle + stepRad * 0.22f
+                val a3 = baseAngle + stepRad * 0.34f
+                val a4 = baseAngle + stepRad * 0.66f
+                val a5 = baseAngle + stepRad * 0.78f
+
+                val rInner = radius - toothHeight
+                val rOuter = radius
+
+                val p1 = Offset(centerX + rInner * cos(a1), centerY + rInner * sin(a1))
+                val p2 = Offset(centerX + rInner * cos(a2), centerY + rInner * sin(a2))
+                val p3 = Offset(centerX + rOuter * cos(a3), centerY + rOuter * sin(a3))
+                val p4 = Offset(centerX + rOuter * cos(a4), centerY + rOuter * sin(a4))
+                val p5 = Offset(centerX + rInner * cos(a5), centerY + rInner * sin(a5))
+
+                if (i == 0) gearPath.moveTo(p1.x, p1.y) else gearPath.lineTo(p1.x, p1.y)
+                gearPath.lineTo(p2.x, p2.y)
+                gearPath.lineTo(p3.x, p3.y)
+                gearPath.lineTo(p4.x, p4.y)
+                gearPath.lineTo(p5.x, p5.y)
+            }
+            gearPath.close()
+
+            val stroke = Stroke(width = 2.dp.toPx())
+            val outerRingRadius = radius - toothHeight - 18.dp.toPx()
+            val innerHoleRadius = radius - toothHeight - 28.dp.toPx()
+            val centerOffset = Offset(centerX, centerY)
+
+            onDrawBehind {
+                rotate(degrees = angleDegrees, pivot = centerOffset) {
+                    drawPath(path = gearPath, color = gearBodyColor)
+                    drawPath(path = gearPath, color = toothOutlineColor, style = stroke)
+                    drawCircle(color = innerRingColor, radius = outerRingRadius, center = centerOffset)
+                    drawCircle(color = gearBodyColor, radius = innerHoleRadius, center = centerOffset)
                 }
             }
         }
+    )
+}
+// --- END OVERLAY PART 4 ---
+@Composable
+fun FullWidthGroupWindow(
+    group: ContactGroup,
+    isAlignedRight: Boolean,
+    onSelectPhone: (contactId: String, phoneIndex: Int) -> Unit,
+    onCallClick: (ContactItem) -> Unit,
+    onMessageClick: (ContactItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
 
-        @Composable
-        fun ContactRow(
-            contact: ContactItem,
-            isAlignedRight: Boolean,
-            onSelectPhone: (Int) -> Unit,
-            onCallClick: () -> Unit,
-            onMessageClick: () -> Unit
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .pointerInput(Unit) {},
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = if (isAlignedRight) Alignment.End else Alignment.Start
         ) {
-            Row(
+            Text(
+                text = group.title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
+            )
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .heightIn(max = maxListHeight)
             ) {
-                if (!isAlignedRight) {
-                    CallButton(onCallClick)
-                    MessageButton(onMessageClick)
-                    ContactInfoWithPhoneSwitch(
+                items(group.contacts, key = { it.id }) { contact ->
+                    ContactRow(
                         contact = contact,
-                        alignment = Alignment.Start,
-                        onSelectPhone = onSelectPhone,
-                        modifier = Modifier.weight(1f)
+                        isAlignedRight = isAlignedRight,
+                        onSelectPhone = { phoneIndex -> onSelectPhone(contact.id, phoneIndex) },
+                        onCallClick = { onCallClick(contact) },
+                        onMessageClick = { onMessageClick(contact) }
                     )
-                } else {
-                    ContactInfoWithPhoneSwitch(
-                        contact = contact,
-                        alignment = Alignment.End,
-                        onSelectPhone = onSelectPhone,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MessageButton(onMessageClick)
-                    CallButton(onCallClick)
                 }
             }
         }
+    }
+}
 
-        @Composable
-        private fun CallButton(onClick: () -> Unit) {
-            FilledIconButton(
-                onClick = onClick,
-                modifier = Modifier.size(44.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Call,
-                    contentDescription = "Позвонить",
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+@Composable
+fun ContactRow(
+    contact: ContactItem,
+    isAlignedRight: Boolean,
+    onSelectPhone: (Int) -> Unit,
+    onCallClick: () -> Unit,
+    onMessageClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!isAlignedRight) {
+            CallButton(onCallClick)
+            MessageButton(onMessageClick)
+            ContactInfoWithPhoneSwitch(
+                contact = contact,
+                alignment = Alignment.Start,
+                onSelectPhone = onSelectPhone,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            ContactInfoWithPhoneSwitch(
+                contact = contact,
+                alignment = Alignment.End,
+                onSelectPhone = onSelectPhone,
+                modifier = Modifier.weight(1f)
+            )
+            MessageButton(onMessageClick)
+            CallButton(onCallClick)
         }
+    }
+}
 
-        @Composable
-        private fun MessageButton(onClick: () -> Unit) {
-            FilledTonalIconButton(
-                onClick = onClick,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Написать сообщение",
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+@Composable
+private fun CallButton(onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Icon(
+            imageVector = Icons.Default.Call,
+            contentDescription = "Позвонить",
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
 
-        @Composable
-        private fun ContactInfoWithPhoneSwitch(
-            contact: ContactItem,
-            alignment: Alignment.Horizontal,
-            onSelectPhone: (Int) -> Unit,
-            modifier: Modifier = Modifier
-        ) {
-            val context = LocalContext.current
-            val vibrator = remember(context) { getVibrator(context) }
-            val hasMultiplePhones = contact.phones.size > 1
+@Composable
+private fun MessageButton(onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.Send,
+            contentDescription = "Написать сообщение",
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
 
-            Column(modifier = modifier, horizontalAlignment = alignment) {
-                Text(
-                    text = contact.name,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+@Composable
+private fun ContactInfoWithPhoneSwitch(
+    contact: ContactItem,
+    alignment: Alignment.Horizontal,
+    onSelectPhone: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val vibrator = remember(context) { getVibrator(context) }
+    val hasMultiplePhones = contact.phones.size > 1
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .then(
-                            if (hasMultiplePhones) {
-                                Modifier.clickable {
-                                    val nextIndex = (contact.selectedPhoneIndex + 1) % contact.phones.size
-                                    triggerTickVibration(vibrator, isStrong = false)
-                                    onSelectPhone(nextIndex)
-                                }
-                            } else Modifier
-                        )
-                        .padding(vertical = 2.dp, horizontal = 2.dp)
-                ) {
-                    Text(
-                        text = contact.activePhone,
-                        fontSize = 13.sp,
-                        color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1
-                    )
+    Column(modifier = modifier, horizontalAlignment = alignment) {
+        Text(
+            text = contact.name,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .then(
                     if (hasMultiplePhones) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Переключить номер",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                        Modifier.clickable {
+                            val nextIndex = (contact.selectedPhoneIndex + 1) % contact.phones.size
+                            triggerTickVibration(vibrator, isStrong = false)
+                            onSelectPhone(nextIndex)
+                        }
+                    } else Modifier
+                )
+                .padding(vertical = 2.dp, horizontal = 2.dp)
+        ) {
+            Text(
+                text = contact.activePhone,
+                fontSize = 13.sp,
+                color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1
+            )
+            if (hasMultiplePhones) {
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = "Переключить номер",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
+    }
+}
