@@ -641,4 +641,3 @@ private fun SettingsContactRow(
             }
         }
     }
-} // <--- 2. ЭТО ЗАКРЫВАЕТ SettingsContactRow (конец файла)
