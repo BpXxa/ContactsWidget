@@ -542,9 +542,11 @@ fun SettingsScreen(onClose: () -> Unit) {
             )
         }
     }
-    @Composable
-    private fun SettingsContactRow(
-        contact: ContactItem,
+} // <--- 1. ЭТОЙ СКОБКОЙ ЗАКРЫВАЕМ SettingsScreen ПЕРЕД SettingsContactRow
+
+@Composable
+private fun SettingsContactRow(
+    contact: ContactItem,
         onSelectPhone: (Int) -> Unit,
         onEditClick: () -> Unit,
         onDeleteClick: () -> Unit
@@ -639,4 +641,4 @@ fun SettingsScreen(onClose: () -> Unit) {
             }
         }
     }
-} // <--- Добавьте эту скобку, чтобы закрыть SettingsScreen
+} // <--- 2. ЭТО ЗАКРЫВАЕТ SettingsContactRow (конец файла)
