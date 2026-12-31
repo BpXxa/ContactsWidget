@@ -356,7 +356,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                     }
                 }
             }
-        }
         if (showAddGroupDialog) {
             AlertDialog(
                 onDismissRequest = { showAddGroupDialog = false },
