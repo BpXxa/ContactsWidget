@@ -31,6 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.UUID
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+
 
 object AppPrefs {
     private const val PREFS_NAME = "contacts_strip_prefs"
@@ -73,59 +77,50 @@ class MainActivity : ComponentActivity() {
 }
 
 // Извлекаем имя, выбранный номер и все остальные номера контакта (если есть)
-private fun extractPhoneContactFromUri(context: Context, phoneUri: Uri): Pair<String, List<String>>? {
+private fun extractAllPhonesFromContactUri(context: Context, contactUri: Uri): Pair<String, List<String>>? {
     return try {
-        val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
-        )
-        var name = ""
-        var pickedNumber = ""
         var contactId: String? = null
+        var name = ""
 
-        context.contentResolver.query(phoneUri, projection, null, null, null)?.use { cursor ->
+        context.contentResolver.query(
+            contactUri,
+            arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-
+                val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
+                val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
                 contactId = if (idIdx >= 0) cursor.getString(idIdx) else null
                 name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
-                pickedNumber = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
             }
         }
 
-        if (name.isBlank() || pickedNumber.isBlank()) return null
+        if (contactId == null || name.isBlank()) return null
 
-        val allNumbers = linkedSetOf(pickedNumber.trim())
-
-        // Пробуем дочитать остальные номера этого же контакта
-        if (contactId != null) {
-            try {
-                context.contentResolver.query(
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                    arrayOf(contactId),
-                    null
-                )?.use { allCursor ->
-                    val nIdx = allCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    while (allCursor.moveToNext()) {
-                        val num = if (nIdx >= 0) allCursor.getString(nIdx)?.trim() ?: "" else ""
-                        if (num.isNotBlank()) {
-                            // Не добавляем дубль, если последние 10 цифр совпадают
-                            val digits = num.filter { it.isDigit() }.takeLast(10)
-                            val alreadyExists = allNumbers.any { it.filter { d -> d.isDigit() }.takeLast(10) == digits }
-                            if (!alreadyExists) allNumbers.add(num)
-                        }
+        val allNumbers = linkedSetOf<String>()
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+            arrayOf(contactId),
+            null
+        )?.use { allCursor ->
+            val nIdx = allCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (allCursor.moveToNext()) {
+                val num = if (nIdx >= 0) allCursor.getString(nIdx)?.trim() ?: "" else ""
+                if (num.isNotBlank()) {
+                    val digits = num.filter { it.isDigit() }.takeLast(10)
+                    val alreadyExists = digits.isNotEmpty() && allNumbers.any {
+                        it.filter { d -> d.isDigit() }.takeLast(10) == digits
                     }
+                    if (!alreadyExists) allNumbers.add(num)
                 }
-            } catch (_: SecurityException) {
-                // Если система запретила чтение общей таблицы, оставляем выбранный номер
             }
         }
 
+        if (allNumbers.isEmpty()) return null
         Pair(name, allNumbers.toList())
     } catch (e: Exception) {
         null
@@ -153,11 +148,10 @@ fun SettingsScreen(onClose: () -> Unit) {
     var showContactDialog by remember { mutableStateOf(false) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uri = result.data?.data
+        contract = ActivityResultContracts.PickContact()
+    ) { uri ->
         if (uri != null && targetGroupIdForContact != null) {
-            val extracted = extractPhoneContactFromUri(context, uri)
+            val extracted = extractAllPhonesFromContactUri(context, uri)
             if (extracted != null) {
                 editingContactId = null
                 pendingContactName = extracted.first
@@ -166,8 +160,18 @@ fun SettingsScreen(onClose: () -> Unit) {
                 selectedChannels = setOf(MessengerChannel.TELEGRAM)
                 showContactDialog = true
             } else {
-                Toast.makeText(context, "Не удалось прочитать номер контакта", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "У контакта нет номеров телефона", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            contactPickerLauncher.launch(null)
+        } else {
+            Toast.makeText(context, "Разрешите доступ к контактам, чтобы загрузить все номера", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -340,18 +344,22 @@ fun SettingsScreen(onClose: () -> Unit) {
                         OutlinedButton(
                             onClick = {
                                 targetGroupIdForContact = group.id
-                                val pickIntent = Intent(
-                                    Intent.ACTION_PICK,
-                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-                                    )
-                                    contactPickerLauncher.launch(pickIntent)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Добавить контакт из книги")
-                            }
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.READ_CONTACTS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    contactPickerLauncher.launch(null)
+                                } else {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Добавить контакт из книги")
+                        }
                         }
                     }
                 }

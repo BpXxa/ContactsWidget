@@ -233,8 +233,8 @@ fun OverlayScreen(
     val density = LocalDensity.current
 
     val gearHeightDp = 310.dp
-    val stepPx = with(density) { 46.dp.toPx() }
-    val pullThresholdPx = with(density) { 52.dp.toPx() }
+    val stepPx = with(density) { 24.dp.toPx() } // Было 46.dp — теперь переключает в 2 раза быстрее
+    val pullThresholdPx = with(density) { 48.dp.toPx() }
 
     // Восстанавливаем последнюю выбранную группу при открытии
     var activeGroupIndex by remember(groups) {
@@ -471,21 +471,23 @@ fun OverlayScreen(
     }
 }
 @Composable
+@Composable
 fun AnimatedGearWheel(
     angleDegrees: Float,
     isAlignedRight: Boolean,
     isPulledOut: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val gearBodyColor = if (isPulledOut) MaterialTheme.colorScheme.primary else Color(0xFF2B2D30)
-    val toothHighlightColor = if (isPulledOut) Color.White else Color(0xFF8E9297)
+    // Яркий светло-серебристый корпус, который отлично виден на тёмных обоях
+    val gearBodyColor = if (isPulledOut) MaterialTheme.colorScheme.primary else Color(0xFFD8DEE9)
+    val toothOutlineColor = if (isPulledOut) Color.White else Color(0xFF1E2229)
+    val innerRingColor = if (isPulledOut) Color.White else Color(0xFF4C566A)
 
     Canvas(modifier = modifier) {
         val radius = size.height * 0.72f
         val toothHeight = 14.dp.toPx()
         val teethCount = 24
 
-        // Центр крупного зубчатого колеса вынесен за край экрана, чтобы выступала дуга с зубцами
         val centerX = if (isAlignedRight) {
             size.width + radius - 42.dp.toPx()
         } else {
@@ -522,11 +524,18 @@ fun AnimatedGearWheel(
             }
             gearPath.close()
 
+            // Основное яркое тело шестерёнки
             drawPath(path = gearPath, color = gearBodyColor)
+            // Тёмный контур вокруг зубцов, чтобы не сливалась даже со светлыми обоями
+            drawPath(
+                path = gearPath,
+                color = toothOutlineColor,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+            )
 
-            // Декоративное внутреннее кольцо и спицы для эффекта настоящего механизма
+            // Внутреннее кольцо механизма
             drawCircle(
-                color = toothHighlightColor.copy(alpha = 0.25f),
+                color = innerRingColor,
                 radius = radius - toothHeight - 16.dp.toPx(),
                 center = Offset(centerX, centerY)
             )
