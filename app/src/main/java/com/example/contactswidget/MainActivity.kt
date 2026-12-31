@@ -61,6 +61,16 @@ object AppPrefs {
             .apply()
     }
 }
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                SettingsScreen(onClose = { finish() })
+            }
+        }
+    }
+}
 
 // Извлекаем имя, выбранный номер и все остальные номера контакта (если есть)
 private fun extractPhoneContactFromUri(context: Context, phoneUri: Uri): Pair<String, List<String>>? {
@@ -630,3 +640,4 @@ fun SettingsScreen(onClose: () -> Unit) {
             }
         }
     }
+} // <--- Добавьте эту скобку, чтобы закрыть SettingsScreen
