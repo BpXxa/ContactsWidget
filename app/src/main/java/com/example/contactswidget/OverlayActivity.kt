@@ -471,7 +471,6 @@ fun OverlayScreen(
     }
 }
 @Composable
-@Composable
 fun AnimatedGearWheel(
     angleDegrees: Float,
     isAlignedRight: Boolean,
