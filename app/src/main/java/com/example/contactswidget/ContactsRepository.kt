@@ -4,18 +4,11 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class MessengerChannel(val label: String, val shortCode: String) {
-    TELEGRAM("Telegram", "TG"),
-    MAX("MAX", "MAX"),
-    RUSAL_PULSE("РусалПульс", "РП")
-}
-
 data class ContactItem(
     val id: String,
     val name: String,
     val phones: List<String>,
-    val selectedPhoneIndex: Int = 0,
-    val channels: List<MessengerChannel> = emptyList()
+    val selectedPhoneIndex: Int = 0
 ) {
     val activePhone: String
         get() = phones.getOrElse(selectedPhoneIndex) { phones.firstOrNull().orEmpty() }
@@ -51,14 +44,6 @@ object ContactsRepository {
 
                 for (j in 0 until contactsArray.length()) {
                     val cObj = contactsArray.getJSONObject(j)
-                    val channelsArray = cObj.optJSONArray("channels")
-                    val channels = mutableListOf<MessengerChannel>()
-                    if (channelsArray != null) {
-                        for (k in 0 until channelsArray.length()) {
-                            val name = channelsArray.getString(k)
-                            MessengerChannel.entries.find { it.name == name }?.let { channels.add(it) }
-                        }
-                    }
 
                     // Читаем список номеров (с поддержкой старого формата "phone")
                     val phones = mutableListOf<String>()
@@ -81,8 +66,7 @@ object ContactsRepository {
                             id = cObj.optString("id", "$i-$j"),
                             name = cObj.getString("name"),
                             phones = phones.ifEmpty { listOf("") },
-                            selectedPhoneIndex = savedIndex,
-                            channels = channels
+                            selectedPhoneIndex = savedIndex
                         )
                     )
                 }
@@ -116,9 +100,6 @@ object ContactsRepository {
                         val phonesArray = JSONArray()
                         contact.phones.forEach { phonesArray.put(it) }
                         put("phones", phonesArray)
-                        val chArray = JSONArray()
-                        contact.channels.forEach { chArray.put(it.name) }
-                        put("channels", chArray)
                     }
                     contactsArray.put(cObj)
                 }
@@ -133,7 +114,6 @@ object ContactsRepository {
             .apply()
     }
 
-    // Запоминаем последний выбранный или использованный номер контакта
     fun updateActivePhone(context: Context, groupId: String, contactId: String, newPhoneIndex: Int) {
         val currentGroups = loadGroups(context)
         val updated = currentGroups.map { group ->
@@ -158,15 +138,15 @@ object ContactsRepository {
             id = "family",
             title = "Семья",
             contacts = listOf(
-                ContactItem("1", "Мама", listOf("+79001112233", "+74951112233"), 0, listOf(MessengerChannel.TELEGRAM, MessengerChannel.MAX)),
-                ContactItem("2", "Брат", listOf("+79002223344"), 0, listOf(MessengerChannel.TELEGRAM))
+                ContactItem("1", "Мама", listOf("+79001112233", "+74951112233"), 0),
+                ContactItem("2", "Брат", listOf("+79002223344"), 0)
             )
         ),
         ContactGroup(
             id = "work",
             title = "Работа",
             contacts = listOf(
-                ContactItem("4", "Алексей (Мастер)", listOf("+79004445566", "+73912223344"), 0, listOf(MessengerChannel.RUSAL_PULSE, MessengerChannel.TELEGRAM))
+                ContactItem("4", "Алексей (Мастер)", listOf("+79004445566", "+73912223344"), 0)
             )
         )
     )

@@ -1,5 +1,7 @@
 package com.example.contactswidget
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -25,9 +27,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -111,14 +114,14 @@ class OverlayActivity : ComponentActivity() {
                         startActivity(dialIntent)
                         finishWithoutAnimation()
                     },
-                    onMessengerClick = { groupId, contact, channel ->
+                    onMessageClick = { groupId, contact ->
                         ContactsRepository.updateActivePhone(
                             this@OverlayActivity,
                             groupId,
                             contact.id,
                             contact.selectedPhoneIndex
                         )
-                        openMessenger(this@OverlayActivity, contact, channel)
+                        openMessageChooser(this@OverlayActivity, contact)
                         finishWithoutAnimation()
                     }
                 )
@@ -137,59 +140,33 @@ class OverlayActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
     }
 
-    private fun openMessenger(context: Context, contact: ContactItem, channel: MessengerChannel) {
-        val rawDigits = contact.activePhone.filter { it.isDigit() }
-        val cleanPhone = if (rawDigits.length == 11 && rawDigits.startsWith("8")) {
-            "7" + rawDigits.substring(1)
-        } else {
-            rawDigits
+    private fun openMessageChooser(context: Context, contact: ContactItem) {
+        if (contact.activePhone.isNotBlank()) {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Phone", contact.activePhone))
+            Toast.makeText(
+                context,
+                "Номер ${contact.activePhone} скопирован",
+                Toast.LENGTH_SHORT
+            ).show()
         }
 
-        val tgUri = Uri.Builder()
-            .scheme("https")
-            .authority("t.me")
-            .appendPath("+$cleanPhone")
-            .build()
-
-        val intent = when (channel) {
-            MessengerChannel.TELEGRAM -> {
-                Intent(Intent.ACTION_VIEW, tgUri).apply {
-                    setPackage("org.telegram.messenger")
-                }
-            }
-            MessengerChannel.MAX -> {
-                packageManager.getLaunchIntentForPackage("ru.oneme.app")
-                    ?: Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("https").authority("max.ru").build())
-            }
-            MessengerChannel.RUSAL_PULSE -> {
-                val pulsePkg = packageManager.getInstalledPackages(0)
-                    .firstOrNull {
-                        it.packageName.contains("rusal", ignoreCase = true) ||
-                            it.packageName.contains("pulse", ignoreCase = true)
-                    }?.packageName
-                if (pulsePkg != null) packageManager.getLaunchIntentForPackage(pulsePkg) else null
-            }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, " ")
+        }
+        val chooser = Intent.createChooser(sendIntent, "Написать: ${contact.name}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
         try {
-            if (intent != null) {
-                startActivity(intent)
-            } else {
-                Toast.makeText(context, "${channel.label} не установлен", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            if (channel == MessengerChannel.TELEGRAM) {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, tgUri))
-                } catch (_: Exception) {
-                    Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                Toast.makeText(context, "Не удалось открыть ${channel.label}", Toast.LENGTH_SHORT).show()
-            }
+            startActivity(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Не удалось открыть меню выбора", Toast.LENGTH_SHORT).show()
         }
     }
 }
+
 private fun triggerTickVibration(context: Context, isStrong: Boolean = false) {
     try {
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -212,7 +189,6 @@ private fun triggerTickVibration(context: Context, isStrong: Boolean = false) {
     } catch (_: Exception) {
     }
 }
-
 @Composable
 fun OverlayScreen(
     groups: List<ContactGroup>,
@@ -222,7 +198,7 @@ fun OverlayScreen(
     onOpenSettings: () -> Unit,
     onSelectPhone: (groupId: String, contactId: String, phoneIndex: Int) -> Unit,
     onCallClick: (groupId: String, ContactItem) -> Unit,
-    onMessengerClick: (groupId: String, ContactItem, MessengerChannel) -> Unit
+    onMessageClick: (groupId: String, ContactItem) -> Unit
 ) {
     if (groups.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -233,10 +209,9 @@ fun OverlayScreen(
     val density = LocalDensity.current
 
     val gearHeightDp = 310.dp
-    val stepPx = with(density) { 24.dp.toPx() } // Было 46.dp — теперь переключает в 2 раза быстрее
+    val stepPx = with(density) { 24.dp.toPx() }
     val pullThresholdPx = with(density) { 48.dp.toPx() }
 
-    // Восстанавливаем последнюю выбранную группу при открытии
     var activeGroupIndex by remember(groups) {
         val savedId = AppPrefs.getLastGroupId(context)
         val foundIdx = groups.indexOfFirst { it.id == savedId }
@@ -266,7 +241,6 @@ fun OverlayScreen(
             )
     ) {
         if (openedGroup == null) {
-            // Правый или левый блок: шестерёнка настроек + анимированное зубчатое колесо
             Column(
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart),
@@ -292,7 +266,6 @@ fun OverlayScreen(
                     }
                 }
 
-                // Зона захвата пальца и отрисовки вращающейся шестерёнки
                 Box(
                     modifier = Modifier
                         .width(68.dp)
@@ -310,11 +283,9 @@ fun OverlayScreen(
                                     dragAccumY += dragAmount.y
                                     dragAccumX += dragAmount.x
 
-                                    // Вращаем шестерёнку пропорционально движению пальца
                                     val rotationSign = if (isAlignedRight) -1f else 1f
                                     wheelAngleDeg += (dragAmount.y / stepPx) * 22f * rotationSign
 
-                                    // Круговая карусель групп
                                     while (dragAccumY >= stepPx) {
                                         dragAccumY -= stepPx
                                         activeGroupIndex = (activeGroupIndex + 1) % groups.size
@@ -328,7 +299,6 @@ fun OverlayScreen(
                                         triggerTickVibration(context, isStrong = false)
                                     }
 
-                                    // Проверка горизонтального вытягивания вбок (к центру экрана)
                                     val inwardPull = if (isAlignedRight) -dragAccumX else dragAccumX
                                     val nowPulled = inwardPull >= pullThresholdPx
                                     if (nowPulled != isPulledOut) {
@@ -362,8 +332,6 @@ fun OverlayScreen(
                     )
                 }
             }
-
-            // Плавающий блок: название текущей группы + мини-превью контактов (всегда виден при открытии)
             val activeGroup = groups[activeGroupIndex]
             val previewContacts = activeGroup.contacts.take(4)
             val extraCount = activeGroup.contacts.size - previewContacts.size
@@ -396,7 +364,7 @@ fun OverlayScreen(
                     ) {
                         if (isAlignedRight) {
                             Icon(
-                                imageVector = Icons.Default.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = null,
                                 tint = if (isPulledOut) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
@@ -410,7 +378,7 @@ fun OverlayScreen(
                         )
                         if (!isAlignedRight) {
                             Icon(
-                                imageVector = Icons.Default.ArrowForward,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
                                 tint = if (isPulledOut) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
@@ -464,12 +432,13 @@ fun OverlayScreen(
                     onSelectPhone(openedGroup.id, contactId, phoneIndex)
                 },
                 onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
-                onMessengerClick = { contact, channel -> onMessengerClick(openedGroup.id, contact, channel) },
+                onMessageClick = { contact -> onMessageClick(openedGroup.id, contact) },
                 modifier = Modifier.align(Alignment.Center)
             )
         }
     }
 }
+
 @Composable
 fun AnimatedGearWheel(
     angleDegrees: Float,
@@ -477,7 +446,6 @@ fun AnimatedGearWheel(
     isPulledOut: Boolean,
     modifier: Modifier = Modifier
 ) {
-    // Яркий светло-серебристый корпус, который отлично виден на тёмных обоях
     val gearBodyColor = if (isPulledOut) MaterialTheme.colorScheme.primary else Color(0xFFD8DEE9)
     val toothOutlineColor = if (isPulledOut) Color.White else Color(0xFF1E2229)
     val innerRingColor = if (isPulledOut) Color.White else Color(0xFF4C566A)
@@ -523,16 +491,13 @@ fun AnimatedGearWheel(
             }
             gearPath.close()
 
-            // Основное яркое тело шестерёнки
             drawPath(path = gearPath, color = gearBodyColor)
-            // Тёмный контур вокруг зубцов, чтобы не сливалась даже со светлыми обоями
             drawPath(
                 path = gearPath,
                 color = toothOutlineColor,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
             )
 
-            // Внутреннее кольцо механизма
             drawCircle(
                 color = innerRingColor,
                 radius = radius - toothHeight - 16.dp.toPx(),
@@ -546,14 +511,13 @@ fun AnimatedGearWheel(
         }
     }
 }
-
 @Composable
 fun FullWidthGroupWindow(
     group: ContactGroup,
     isAlignedRight: Boolean,
     onSelectPhone: (contactId: String, phoneIndex: Int) -> Unit,
     onCallClick: (ContactItem) -> Unit,
-    onMessengerClick: (ContactItem, MessengerChannel) -> Unit,
+    onMessageClick: (ContactItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -590,20 +554,21 @@ fun FullWidthGroupWindow(
                         isAlignedRight = isAlignedRight,
                         onSelectPhone = { phoneIndex -> onSelectPhone(contact.id, phoneIndex) },
                         onCallClick = { onCallClick(contact) },
-                        onMessengerClick = { channel -> onMessengerClick(contact, channel) }
+                        onMessageClick = { onMessageClick(contact) }
                     )
                 }
             }
         }
     }
 }
+
 @Composable
 fun ContactRow(
     contact: ContactItem,
     isAlignedRight: Boolean,
     onSelectPhone: (Int) -> Unit,
     onCallClick: () -> Unit,
-    onMessengerClick: (MessengerChannel) -> Unit
+    onMessageClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -616,7 +581,7 @@ fun ContactRow(
     ) {
         if (!isAlignedRight) {
             CallButton(onCallClick)
-            MessengersRow(contact, onMessengerClick)
+            MessageButton(onMessageClick)
             ContactInfoWithPhoneDropdown(
                 contact = contact,
                 alignment = Alignment.Start,
@@ -630,7 +595,7 @@ fun ContactRow(
                 onSelectPhone = onSelectPhone,
                 modifier = Modifier.weight(1f)
             )
-            MessengersRow(contact, onMessengerClick)
+            MessageButton(onMessageClick)
             CallButton(onCallClick)
         }
     }
@@ -654,40 +619,16 @@ private fun CallButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun MessengersRow(
-    contact: ContactItem,
-    onMessengerClick: (MessengerChannel) -> Unit
-) {
-    if (contact.channels.isEmpty()) return
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun MessageButton(onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp)
     ) {
-        contact.channels.forEach { channel ->
-            val badgeColor = when (channel) {
-                MessengerChannel.TELEGRAM -> Color(0xFF24A1DE)
-                MessengerChannel.MAX -> Color(0xFF6C47FF)
-                MessengerChannel.RUSAL_PULSE -> Color(0xFFE65100)
-            }
-            Surface(
-                shape = CircleShape,
-                color = badgeColor,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onMessengerClick(channel) }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = channel.shortCode,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.Send,
+            contentDescription = "Написать сообщение",
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

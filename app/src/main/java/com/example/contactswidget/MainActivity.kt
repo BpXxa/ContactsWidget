@@ -1,7 +1,8 @@
 package com.example.contactswidget
 
+import android.Manifest
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -30,11 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.UUID
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-
+import java.util.UUID
 
 object AppPrefs {
     private const val PREFS_NAME = "contacts_strip_prefs"
@@ -65,6 +63,7 @@ object AppPrefs {
             .apply()
     }
 }
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,7 +75,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// Извлекаем имя, выбранный номер и все остальные номера контакта (если есть)
 private fun extractAllPhonesFromContactUri(context: Context, contactUri: Uri): Pair<String, List<String>>? {
     return try {
         var contactId: String? = null
@@ -144,7 +142,6 @@ fun SettingsScreen(onClose: () -> Unit) {
     var pendingContactName by remember { mutableStateOf("") }
     var pendingContactPhones by remember { mutableStateOf(listOf("")) }
     var pendingSelectedPhoneIndex by remember { mutableIntStateOf(0) }
-    var selectedChannels by remember { mutableStateOf(setOf(MessengerChannel.TELEGRAM)) }
     var showContactDialog by remember { mutableStateOf(false) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
@@ -157,7 +154,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                 pendingContactName = extracted.first
                 pendingContactPhones = extracted.second
                 pendingSelectedPhoneIndex = 0
-                selectedChannels = setOf(MessengerChannel.TELEGRAM)
                 showContactDialog = true
             } else {
                 Toast.makeText(context, "У контакта нет номеров телефона", Toast.LENGTH_SHORT).show()
@@ -313,7 +309,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                                 )
                             }
                         }
-
                         group.contacts.forEach { contact ->
                             SettingsContactRow(
                                 contact = contact,
@@ -327,7 +322,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                                     pendingContactName = contact.name
                                     pendingContactPhones = contact.phones
                                     pendingSelectedPhoneIndex = contact.selectedPhoneIndex
-                                    selectedChannels = contact.channels.toSet()
                                     showContactDialog = true
                                 },
                                 onDeleteClick = {
@@ -360,10 +354,11 @@ fun SettingsScreen(onClose: () -> Unit) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Добавить контакт из книги")
                         }
-                        }
                     }
                 }
             }
+        }
+
         if (showAddGroupDialog) {
             AlertDialog(
                 onDismissRequest = { showAddGroupDialog = false },
@@ -430,7 +425,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                 }
             )
         }
-
         if (showContactDialog) {
             val isEditing = editingContactId != null
             AlertDialog(
@@ -488,20 +482,6 @@ fun SettingsScreen(onClose: () -> Unit) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Добавить ещё номер")
                         }
-
-                        Text("Мессенджеры:", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        MessengerChannel.entries.forEach { channel ->
-                            val isChecked = selectedChannels.contains(channel)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedChannels = if (checked) selectedChannels + channel else selectedChannels - channel
-                                    }
-                                )
-                                Text("${channel.label} (${channel.shortCode})")
-                            }
-                        }
                     }
                 },
                 confirmButton = {
@@ -521,8 +501,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                                                     c.copy(
                                                         name = pendingContactName.trim(),
                                                         phones = cleanPhones,
-                                                        selectedPhoneIndex = safeIndex,
-                                                        channels = selectedChannels.toList()
+                                                        selectedPhoneIndex = safeIndex
                                                     )
                                                 } else c
                                             }
@@ -532,8 +511,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                                             id = UUID.randomUUID().toString(),
                                             name = pendingContactName.trim(),
                                             phones = cleanPhones,
-                                            selectedPhoneIndex = safeIndex,
-                                            channels = selectedChannels.toList()
+                                            selectedPhoneIndex = safeIndex
                                         )
                                         g.copy(contacts = g.contacts + newContact)
                                     }
@@ -550,102 +528,89 @@ fun SettingsScreen(onClose: () -> Unit) {
             )
         }
     }
-} // <--- 1. ЭТОЙ СКОБКОЙ ЗАКРЫВАЕМ SettingsScreen ПЕРЕД SettingsContactRow
+}
 
 @Composable
 private fun SettingsContactRow(
     contact: ContactItem,
-        onSelectPhone: (Int) -> Unit,
-        onEditClick: () -> Unit,
-        onDeleteClick: () -> Unit
+    onSelectPhone: (Int) -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    var phoneMenuExpanded by remember { mutableStateOf(false) }
+    val hasMultiplePhones = contact.phones.size > 1
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEditClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        var phoneMenuExpanded by remember { mutableStateOf(false) }
-        val hasMultiplePhones = contact.phones.size > 1
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = contact.name, fontWeight = FontWeight.Medium, fontSize = 15.sp)
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onEditClick)
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = contact.name, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .then(
-                                    if (hasMultiplePhones) {
-                                        Modifier.clickable { phoneMenuExpanded = true }
-                                    } else Modifier
-                                )
-                                .padding(vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = contact.activePhone,
-                                fontSize = 12.sp,
-                                color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal
-                            )
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .then(
                             if (hasMultiplePhones) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
-                                    contentDescription = "Выбрать номер",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        if (hasMultiplePhones) {
-                            DropdownMenu(
-                                expanded = phoneMenuExpanded,
-                                onDismissRequest = { phoneMenuExpanded = false }
-                            ) {
-                                contact.phones.forEachIndexed { idx, phone ->
-                                    val isCurrent = idx == contact.selectedPhoneIndex
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = phone,
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        onClick = {
-                                            onSelectPhone(idx)
-                                            phoneMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val channelsText = if (contact.channels.isEmpty()) {
-                        "Только звонок"
-                    } else {
-                        "Звонок + " + contact.channels.joinToString(", ") { it.shortCode }
-                    }
+                                Modifier.clickable { phoneMenuExpanded = true }
+                            } else Modifier
+                        )
+                        .padding(vertical = 2.dp)
+                ) {
                     Text(
-                        text = " • $channelsText",
+                        text = contact.activePhone,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal
                     )
+                    if (hasMultiplePhones) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Выбрать номер",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (hasMultiplePhones) {
+                    DropdownMenu(
+                        expanded = phoneMenuExpanded,
+                        onDismissRequest = { phoneMenuExpanded = false }
+                    ) {
+                        contact.phones.forEachIndexed { idx, phone ->
+                            val isCurrent = idx == contact.selectedPhoneIndex
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = phone,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    onSelectPhone(idx)
+                                    phoneMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            IconButton(onClick = onDeleteClick) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Удалить контакт",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        IconButton(onClick = onDeleteClick) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = "Удалить контакт",
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
+}
