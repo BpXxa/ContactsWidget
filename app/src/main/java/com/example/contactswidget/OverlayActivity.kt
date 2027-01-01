@@ -79,6 +79,10 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+
 
 class OverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,7 +94,23 @@ class OverlayActivity : ComponentActivity() {
         val initialGroups = ContactsRepository.getGroups(this)
 
         setContent {
-            MaterialTheme {
+            val isDark = isSystemInDarkTheme()
+            val colorScheme = if (isDark) {
+                darkColorScheme(
+                    surface = Color(0xFF121212),
+                    onSurface = Color.White,
+                    primaryContainer = Color(0xFF1E1E1E),
+                    onPrimaryContainer = Color.White,
+                    secondaryContainer = Color(0xFF181818),
+                    onSecondaryContainer = Color.White,
+                    surfaceVariant = Color(0xFF242424),
+                    onSurfaceVariant = Color(0xFFE0E0E0)
+                )
+            } else {
+                lightColorScheme()
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
                 val configuration = LocalConfiguration.current
                 val density = LocalDensity.current
                 val view = LocalView.current
@@ -356,18 +376,18 @@ fun OverlayScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     activeGroup.contacts.forEach { contact ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    AppPrefs.setLastGroupId(context, activeGroup.id)
-                                    triggerTickVibration(vibrator, isStrong = true)
-                                    selectedContactState = activeGroup.id to contact
-                                }
-                        ) {
+                      Surface(
+                          shape = RoundedCornerShape(12.dp),
+                          color = MaterialTheme.colorScheme.secondaryContainer, // Убрали alpha = 0.95f — теперь 100% непрозрачно
+                          shadowElevation = 6.dp,
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clickable {
+                                  AppPrefs.setLastGroupId(context, activeGroup.id)
+                                  triggerTickVibration(vibrator, isStrong = true)
+                                  selectedContactState = activeGroup.id to contact
+                              }
+                      ) {
                             Text(
                                 text = contact.name,
                                 textAlign = TextAlign.Start,
@@ -487,7 +507,7 @@ private fun PhoneActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -568,9 +588,9 @@ fun AnimatedGearWheel(
             val teethCount = 24
 
             val centerX = if (isAlignedRight) {
-                size.width + radius - 50.dp.toPx()
+                size.width + radius - 54.dp.toPx()
             } else {
-                -radius + 50.dp.toPx()
+                -radius + 54.dp.toPx()
             }
             val centerY = size.height / 2f
 
