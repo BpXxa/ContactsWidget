@@ -6,10 +6,9 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_launcher_foreground"
         android:label="Быстрые контакты"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.Light.NoTitleBar">
         <!-- Главный экран при нажатии на иконку — прозрачный оверлей с полоской -->
         <activity
             android:name=".OverlayActivity"
