@@ -140,13 +140,11 @@ class OverlayActivity : ComponentActivity() {
         super.onStop()
         ContactsRepository.flushToDisk(this)
         AppPrefs.flushToDisk(this)
-        if (!isChangingConfigurations) {
-            finishWithoutAnimation()
-        }
+        // Убрали finishWithoutAnimation(), чтобы активити оставалась «тёплой» в памяти
     }
 
     private fun finishWithoutAnimation() {
-        finish()
+        moveTaskToBack(true)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
