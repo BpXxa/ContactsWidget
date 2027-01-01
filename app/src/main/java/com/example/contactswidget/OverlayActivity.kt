@@ -1,7 +1,5 @@
 package com.example.contactswidget
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -15,6 +13,7 @@ import android.os.VibratorManager
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,22 +31,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -103,7 +99,6 @@ class OverlayActivity : ComponentActivity() {
                 val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
                 val isAlignedRight = remember { AppPrefs.isAlignedRight(this@OverlayActivity) }
-                var groups by remember { mutableStateOf(initialGroups) }
 
                 SideEffect {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -118,25 +113,23 @@ class OverlayActivity : ComponentActivity() {
                 }
 
                 OverlayScreen(
-                    groups = groups,
+                    groups = initialGroups,
                     isAlignedRight = isAlignedRight,
                     onDismiss = { finishWithoutAnimation() },
                     onOpenSettings = {
                         startActivity(Intent(this@OverlayActivity, MainActivity::class.java))
                         finishWithoutAnimation()
                     },
-                    onSelectPhone = { groupId, contactId, phoneIndex ->
-                        groups = ContactsRepository.updateActivePhoneInMemory(groupId, contactId, phoneIndex)
-                    },
-                    onCallClick = { groupId, contact ->
-                        ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, contact.selectedPhoneIndex)
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.activePhone}"))
+                    onCallPhone = { groupId, contact, phoneIndex ->
+                        ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, phoneIndex)
+                        val phone = contact.phones.getOrElse(phoneIndex) { contact.activePhone }
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
                         startActivity(dialIntent)
                         finishWithoutAnimation()
                     },
-                    onMessageClick = { groupId, contact ->
-                        ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, contact.selectedPhoneIndex)
-                        openMessageChooser(this@OverlayActivity, contact)
+                    onSharePhone = { groupId, contact, phoneIndex ->
+                        ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, phoneIndex)
+                        openEmptyMessageChooser(this@OverlayActivity, contact.name)
                     }
                 )
             }
@@ -158,19 +151,12 @@ class OverlayActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
     }
 
-    private fun openMessageChooser(context: Context, contact: ContactItem) {
-        val phone = contact.activePhone
-        if (phone.isNotBlank()) {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("Phone", phone))
-            Toast.makeText(context, "Номер $phone скопирован", Toast.LENGTH_SHORT).show()
-        }
-
+    private fun openEmptyMessageChooser(context: Context, contactName: String) {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, phone)
+            putExtra(Intent.EXTRA_TEXT, "")
         }
-        val chooser = Intent.createChooser(sendIntent, "Написать: ${contact.name}")
+        val chooser = Intent.createChooser(sendIntent, "Написать: $contactName")
 
         try {
             startActivity(chooser)
@@ -205,16 +191,17 @@ private fun triggerTickVibration(vibrator: Vibrator?, isStrong: Boolean = false)
     } catch (_: Exception) {
     }
 }
-// --- END OVERLAY PART 1 ---
+
+// === ЧАСТЬ 2: Вставить после функции triggerTickVibration ===
+
 @Composable
 fun OverlayScreen(
     groups: List<ContactGroup>,
     isAlignedRight: Boolean,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSelectPhone: (groupId: String, contactId: String, phoneIndex: Int) -> Unit,
-    onCallClick: (groupId: String, ContactItem) -> Unit,
-    onMessageClick: (groupId: String, ContactItem) -> Unit
+    onCallPhone: (groupId: String, contact: ContactItem, phoneIndex: Int) -> Unit,
+    onSharePhone: (groupId: String, contact: ContactItem, phoneIndex: Int) -> Unit
 ) {
     if (groups.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -237,15 +224,15 @@ fun OverlayScreen(
     }
     val safeGroupIndex = activeGroupIndex.coerceIn(0, groups.lastIndex)
 
-    var openedGroupId by remember { mutableStateOf<String?>(null) }
+    var selectedContactState by remember { mutableStateOf<Pair<String, ContactItem>?>(null) }
     var wheelAngleDeg by remember { mutableFloatStateOf(0f) }
     var dragAccumY by remember { mutableFloatStateOf(0f) }
 
-    val openedGroup = remember(groups, openedGroupId) {
-        groups.find { it.id == openedGroupId }
+    BackHandler(enabled = selectedContactState != null) {
+        selectedContactState = null
     }
 
-    val scrimColor = if (openedGroup != null) Color.Black.copy(alpha = 0.45f) else Color.Transparent
+    val scrimColor = if (selectedContactState != null) Color.Black.copy(alpha = 0.45f) else Color.Transparent
 
     Box(
         modifier = Modifier
@@ -254,10 +241,17 @@ fun OverlayScreen(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = {
+                    if (selectedContactState != null) {
+                        selectedContactState = null
+                    } else {
+                        onDismiss()
+                    }
+                }
             )
     ) {
-        if (openedGroup == null) {
+        val currentSelection = selectedContactState
+        if (currentSelection == null) {
             Column(
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart),
@@ -328,7 +322,6 @@ fun OverlayScreen(
 
             val activeGroup = groups[safeGroupIndex]
 
-            // Всегда выравниваем список по левому краю (Alignment.Start), чтобы имена было удобно читать
             Column(
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -344,36 +337,18 @@ fun OverlayScreen(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            AppPrefs.setLastGroupId(context, activeGroup.id)
-                            openedGroupId = activeGroup.id
-                        }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    Text(
+                        text = activeGroup.title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Start,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = activeGroup.title,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Start,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = if (isAlignedRight) Icons.AutoMirrored.Filled.ArrowBack else Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    )
                 }
 
-                // Выводим ВСЕ контакты группы с возможностью прокрутки, если их много
                 Column(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -391,14 +366,15 @@ fun OverlayScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     AppPrefs.setLastGroupId(context, activeGroup.id)
-                                    openedGroupId = activeGroup.id
+                                    triggerTickVibration(vibrator, isStrong = true)
+                                    selectedContactState = activeGroup.id to contact
                                 }
                         ) {
                             Text(
                                 text = contact.name,
                                 textAlign = TextAlign.Start,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                fontSize = 14.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 maxLines = 1,
@@ -409,20 +385,174 @@ fun OverlayScreen(
                 }
             }
         } else {
-            FullWidthGroupWindow(
-                group = openedGroup,
+            val (groupId, contact) = currentSelection
+            SingleContactWindow(
+                contact = contact,
                 isAlignedRight = isAlignedRight,
-                onSelectPhone = { contactId, phoneIndex ->
-                    onSelectPhone(openedGroup.id, contactId, phoneIndex)
-                },
-                onCallClick = { contact -> onCallClick(openedGroup.id, contact) },
-                onMessageClick = { contact -> onMessageClick(openedGroup.id, contact) },
+                onCloseCard = { selectedContactState = null },
+                onCallPhone = { phoneIdx -> onCallPhone(groupId, contact, phoneIdx) },
+                onSharePhone = { phoneIdx -> onSharePhone(groupId, contact, phoneIdx) },
                 modifier = Modifier.align(Alignment.Center)
             )
         }
     }
 }
-// --- END OVERLAY PART 2 ---
+// === ЧАСТЬ 3: Вставить в конец файла после OverlayScreen ===
+
+@Composable
+fun SingleContactWindow(
+    contact: ContactItem,
+    isAlignedRight: Boolean,
+    onCloseCard: () -> Unit,
+    onCallPhone: (Int) -> Unit,
+    onSharePhone: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.65f).dp
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = contact.name,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 6.dp)
+                )
+
+                IconButton(onClick = onCloseCard) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Вернуться к списку",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxListHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                contact.phones.forEachIndexed { index, phone ->
+                    PhoneActionRow(
+                        phone = phone,
+                        isPrimary = index == contact.selectedPhoneIndex,
+                        isAlignedRight = isAlignedRight,
+                        onCallClick = { onCallPhone(index) },
+                        onShareClick = { onSharePhone(index) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneActionRow(
+    phone: String,
+    isPrimary: Boolean,
+    isAlignedRight: Boolean,
+    onCallClick: () -> Unit,
+    onShareClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!isAlignedRight) {
+            CallButton(onCallClick)
+            ShareButton(onShareClick)
+            Text(
+                text = phone,
+                fontSize = 17.sp,
+                fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Text(
+                text = phone,
+                fontSize = 17.sp,
+                fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            ShareButton(onShareClick)
+            CallButton(onCallClick)
+        }
+    }
+}
+
+@Composable
+private fun CallButton(onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Icon(
+            imageVector = Icons.Default.Call,
+            contentDescription = "Позвонить",
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun ShareButton(onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.Send,
+            contentDescription = "Поделиться",
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 @Composable
 fun AnimatedGearWheel(
     angleDegrees: Float,
@@ -489,180 +619,4 @@ fun AnimatedGearWheel(
             }
         }
     )
-}
-
-@Composable
-fun FullWidthGroupWindow(
-    group: ContactGroup,
-    isAlignedRight: Boolean,
-    onSelectPhone: (contactId: String, phoneIndex: Int) -> Unit,
-    onCallClick: (ContactItem) -> Unit,
-    onMessageClick: (ContactItem) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .pointerInput(Unit) {},
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
-        shadowElevation = 12.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            Text(
-                text = group.title,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp, start = 8.dp, end = 8.dp)
-            )
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxListHeight)
-            ) {
-                items(group.contacts, key = { it.id }) { contact ->
-                    ContactRow(
-                        contact = contact,
-                        isAlignedRight = isAlignedRight,
-                        onSelectPhone = { phoneIndex -> onSelectPhone(contact.id, phoneIndex) },
-                        onCallClick = { onCallClick(contact) },
-                        onMessageClick = { onMessageClick(contact) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ContactRow(
-    contact: ContactItem,
-    isAlignedRight: Boolean,
-    onSelectPhone: (Int) -> Unit,
-    onCallClick: () -> Unit,
-    onMessageClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (!isAlignedRight) {
-            CallButton(onCallClick)
-            MessageButton(onMessageClick)
-            ContactInfoWithPhoneSwitch(
-                contact = contact,
-                onSelectPhone = onSelectPhone,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            ContactInfoWithPhoneSwitch(
-                contact = contact,
-                onSelectPhone = onSelectPhone,
-                modifier = Modifier.weight(1f)
-            )
-            MessageButton(onMessageClick)
-            CallButton(onCallClick)
-        }
-    }
-}
-
-@Composable
-private fun CallButton(onClick: () -> Unit) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary
-        )
-    ) {
-        Icon(
-            imageVector = Icons.Default.Call,
-            contentDescription = "Позвонить",
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-private fun MessageButton(onClick: () -> Unit) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp)
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.Send,
-            contentDescription = "Написать сообщение",
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-private fun ContactInfoWithPhoneSwitch(
-    contact: ContactItem,
-    onSelectPhone: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val vibrator = remember(context) { getVibrator(context) }
-    val hasMultiplePhones = contact.phones.size > 1
-
-    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
-        Text(
-            text = contact.name,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .then(
-                    if (hasMultiplePhones) {
-                        Modifier.clickable {
-                            val nextIndex = (contact.selectedPhoneIndex + 1) % contact.phones.size
-                            triggerTickVibration(vibrator, isStrong = false)
-                            onSelectPhone(nextIndex)
-                        }
-                    } else Modifier
-                )
-                .padding(vertical = 2.dp, horizontal = 2.dp)
-        ) {
-            Text(
-                text = contact.activePhone,
-                fontSize = 13.sp,
-                color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1
-            )
-            if (hasMultiplePhones) {
-                Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = "Переключить номер",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
 }
