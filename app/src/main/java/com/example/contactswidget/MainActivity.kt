@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -58,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -223,8 +227,6 @@ private fun extractAllPhonesFromContactUri(context: Context, contactUri: Uri): P
         null
     }
 }
-// === ЧАСТЬ 2: Вставить в MainActivity.kt после extractAllPhonesFromContactUri ===
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onClose: () -> Unit) {
@@ -241,7 +243,22 @@ fun SettingsScreen(onClose: () -> Unit) {
     var targetGroupIdForContact by rememberSaveable { mutableStateOf<String?>(null) }
     var editingContactId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingContactName by rememberSaveable { mutableStateOf("") }
-    var pendingContactPhones by remember { mutableStateOf(listOf(PhoneEntry("", ""))) }
+    var pendingContactPhones by rememberSaveable(
+        stateSaver = listSaver(
+            save = { list -> list.map { "${it.label}|${it.number}" } },
+            restore = { saved ->
+                saved.map { raw ->
+                    val parts = raw.split("|", limit = 2)
+                    PhoneEntry(
+                        label = parts.getOrElse(0) { "" },
+                        number = parts.getOrElse(1) { "" }
+                    )
+                }
+            }
+        )
+    ) {
+        mutableStateOf(listOf(PhoneEntry("", "")))
+    }
     var pendingSelectedPhoneIndex by rememberSaveable { mutableIntStateOf(0) }
     var showContactDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -434,141 +451,159 @@ fun SettingsScreen(onClose: () -> Unit) {
                                 },
                                 onSelectPhone = { newIdx ->
                                     groups = ContactsRepository.updateActivePhoneInMemory(group.id, contact.id, newIdx)
-                                    },
-                                    onEditClick = {
-                                        targetGroupIdForContact = group.id
-                                        editingContactId = contact.id
-                                        pendingContactName = contact.name
-                                        pendingContactPhones = contact.phones
-                                        pendingSelectedPhoneIndex = contact.selectedPhoneIndex
-                                        showContactDialog = true
-                                    },
-                                    onDeleteClick = {
-                                        val updatedGroups = groups.map { g ->
-                                            if (g.id == group.id) {
-                                                g.copy(contacts = g.contacts.filterNot { it.id == contact.id })
-                                            } else g
-                                        }
-                                        updateInMemory(updatedGroups)
-                                    }
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    targetGroupIdForContact = group.id
-                                    val hasPerm = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.READ_CONTACTS
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (hasPerm) {
-                                        contactPickerLauncher.launch(null)
-                                    } else {
-                                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-                                    }
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Добавить контакт из книги")
-                            }
+                                onEditClick = {
+                                    targetGroupIdForContact = group.id
+                                    editingContactId = contact.id
+                                    pendingContactName = contact.name
+                                    pendingContactPhones = contact.phones
+                                    pendingSelectedPhoneIndex = contact.selectedPhoneIndex
+                                    showContactDialog = true
+                                },
+                                onDeleteClick = {
+                                    val updatedGroups = groups.map { g ->
+                                        if (g.id == group.id) {
+                                            g.copy(contacts = g.contacts.filterNot { it.id == contact.id })
+                                        } else g
+                                    }
+                                    updateInMemory(updatedGroups)
+                                }
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                targetGroupIdForContact = group.id
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.READ_CONTACTS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    contactPickerLauncher.launch(null)
+                                } else {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Добавить контакт из книги")
                         }
                     }
                 }
             }
-            if (showAddGroupDialog) {
-                AlertDialog(
-                    onDismissRequest = { showAddGroupDialog = false },
-                    title = { Text("Новая группа") },
-                    text = {
+        }
+        if (showAddGroupDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddGroupDialog = false },
+                title = { Text("Новая группа") },
+                text = {
+                    OutlinedTextField(
+                        value = newGroupTitle,
+                        onValueChange = { newGroupTitle = it },
+                        label = { Text("Название (например: Цех, Семья)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (newGroupTitle.isNotBlank()) {
+                                val newGroup = ContactGroup(
+                                    id = UUID.randomUUID().toString(),
+                                    title = newGroupTitle.trim(),
+                                    contacts = emptyList()
+                                )
+                                updateInMemory(groups + newGroup)
+                                showAddGroupDialog = false
+                            }
+                        }
+                    ) { Text("Создать") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddGroupDialog = false }) { Text("Отмена") }
+                }
+            )
+        }
+
+        if (editingGroupId != null) {
+            AlertDialog(
+                onDismissRequest = { editingGroupId = null },
+                title = { Text("Переименовать группу") },
+                text = {
+                    OutlinedTextField(
+                        value = editedGroupTitle,
+                        onValueChange = { editedGroupTitle = it },
+                        label = { Text("Новое название") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val targetId = editingGroupId
+                            if (targetId != null && editedGroupTitle.isNotBlank()) {
+                                val updated = groups.map { g ->
+                                    if (g.id == targetId) g.copy(title = editedGroupTitle.trim()) else g
+                                }
+                                updateInMemory(updated)
+                            }
+                            editingGroupId = null
+                        }
+                    ) { Text("Сохранить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingGroupId = null }) { Text("Отмена") }
+                }
+            )
+        }
+        if (showContactDialog) {
+            val isEditing = editingContactId != null
+            AlertDialog(
+                onDismissRequest = { showContactDialog = false },
+                title = { Text(if (isEditing) "Редактировать контакт" else "Настройка контакта") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         OutlinedTextField(
-                            value = newGroupTitle,
-                            onValueChange = { newGroupTitle = it },
-                            label = { Text("Название (например: Цех, Семья)") },
+                            value = pendingContactName,
+                            onValueChange = { pendingContactName = it },
+                            label = { Text("Имя на плашке") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                if (newGroupTitle.isNotBlank()) {
-                                    val newGroup = ContactGroup(
-                                        id = UUID.randomUUID().toString(),
-                                        title = newGroupTitle.trim(),
-                                        contacts = emptyList()
-                                    )
-                                    updateInMemory(groups + newGroup)
-                                    showAddGroupDialog = false
-                                }
-                            }
-                        ) { Text("Создать") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showAddGroupDialog = false }) { Text("Отмена") }
-                    }
-                )
-            }
 
-            if (editingGroupId != null) {
-                AlertDialog(
-                    onDismissRequest = { editingGroupId = null },
-                    title = { Text("Переименовать группу") },
-                    text = {
-                        OutlinedTextField(
-                            value = editedGroupTitle,
-                            onValueChange = { editedGroupTitle = it },
-                            label = { Text("Новое название") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            text = "Номера телефонов (выберите основной):",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
                         )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                val targetId = editingGroupId
-                                if (targetId != null && editedGroupTitle.isNotBlank()) {
-                                    val updated = groups.map { g ->
-                                        if (g.id == targetId) g.copy(title = editedGroupTitle.trim()) else g
-                                    }
-                                    updateInMemory(updated)
-                                }
-                                editingGroupId = null
-                            }
-                        ) { Text("Сохранить") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { editingGroupId = null }) { Text("Отмена") }
-                    }
-                )
-            }
 
-            if (showContactDialog) {
-                val isEditing = editingContactId != null
-                AlertDialog(
-                    onDismissRequest = { showContactDialog = false },
-                    title = { Text(if (isEditing) "Редактировать контакт" else "Настройка контакта") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = pendingContactName,
-                                onValueChange = { pendingContactName = it },
-                                label = { Text("Короткое имя на плашке") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Text("Номера телефонов:", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-
-                            pendingContactPhones.forEachIndexed { idx, entry ->
+                        pendingContactPhones.forEachIndexed { idx, entry ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     RadioButton(
                                         selected = idx == pendingSelectedPhoneIndex,
-                                        onClick = { pendingSelectedPhoneIndex = idx }
+                                        onClick = { pendingSelectedPhoneIndex = idx },
+                                        modifier = Modifier.size(32.dp)
                                     )
                                     OutlinedTextField(
                                         value = entry.label,
@@ -577,17 +612,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                                                 it[idx] = entry.copy(label = newLabel)
                                             }
                                         },
-                                        placeholder = { Text("Моб.") },
-                                        singleLine = true,
-                                        modifier = Modifier.width(74.dp)
-                                    )
-                                    OutlinedTextField(
-                                        value = entry.number,
-                                        onValueChange = { newNum ->
-                                            pendingContactPhones = pendingContactPhones.toMutableList().also {
-                                                it[idx] = entry.copy(number = newNum)
-                                            }
-                                        },
+                                        label = { Text("Метка (Моб./Раб.)") },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -599,173 +624,193 @@ fun SettingsScreen(onClose: () -> Unit) {
                                                 if (pendingSelectedPhoneIndex >= updatedList.size) {
                                                     pendingSelectedPhoneIndex = (updatedList.size - 1).coerceAtLeast(0)
                                                 }
-                                            }
+                                            },
+                                            modifier = Modifier.size(36.dp)
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Удалить номер", modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Удалить номер",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp)
+                                            )
                                         }
                                     }
                                 }
-                            }
 
-                            TextButton(
-                                onClick = { pendingContactPhones = pendingContactPhones + PhoneEntry("", "") }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Добавить ещё номер")
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                val groupId = targetGroupIdForContact
-                                val cleanPhones = pendingContactPhones
-                                    .map { it.copy(number = it.number.trim(), label = it.label.trim()) }
-                                    .filter { it.number.isNotBlank() }
-                                if (groupId != null && pendingContactName.isNotBlank() && cleanPhones.isNotEmpty()) {
-                                    val safeIndex = pendingSelectedPhoneIndex.coerceIn(0, cleanPhones.lastIndex)
-                                    val updated = groups.map { g ->
-                                        if (g.id != groupId) {
-                                            g
-                                        } else if (isEditing) {
-                                            g.copy(
-                                                contacts = g.contacts.map { c ->
-                                                    if (c.id == editingContactId) {
-                                                        c.copy(
-                                                            name = pendingContactName.trim(),
-                                                            phones = cleanPhones,
-                                                            selectedPhoneIndex = safeIndex
-                                                        )
-                                                    } else c
-                                                }
-                                            )
-                                        } else {
-                                            val newContact = ContactItem(
-                                                id = UUID.randomUUID().toString(),
-                                                name = pendingContactName.trim(),
-                                                phones = cleanPhones,
-                                                selectedPhoneIndex = safeIndex
-                                            )
-                                            g.copy(contacts = g.contacts + newContact)
+                                OutlinedTextField(
+                                    value = entry.number,
+                                    onValueChange = { newNum ->
+                                        pendingContactPhones = pendingContactPhones.toMutableList().also {
+                                            it[idx] = entry.copy(number = newNum)
                                         }
-                                    }
-                                    updateInMemory(updated)
-                                }
-                                showContactDialog = false
-                            }
-                        ) { Text(if (isEditing) "Сохранить" else "Добавить") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showContactDialog = false }) { Text("Отмена") }
-                    }
-                )
-            }
-        }
-    }
-    @Composable
-    private fun SettingsContactRow(
-        contact: ContactItem,
-        canMoveUp: Boolean,
-        canMoveDown: Boolean,
-        onMoveUp: () -> Unit,
-        onMoveDown: () -> Unit,
-        onSelectPhone: (Int) -> Unit,
-        onEditClick: () -> Unit,
-        onDeleteClick: () -> Unit
-    ) {
-        var phoneMenuExpanded by remember { mutableStateOf(false) }
-        val hasMultiplePhones = contact.phones.size > 1
-        val activeEntry = contact.phones.getOrElse(contact.selectedPhoneIndex) { contact.phones.firstOrNull() }
-        val formattedActive = activeEntry?.let { entry ->
-            val numStr = formatPhoneNumber(entry.number)
-            if (entry.label.isNotBlank()) "${entry.label} $numStr" else numStr
-        }.orEmpty()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onEditClick)
-                .padding(vertical = 4.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = contact.name, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-
-                Box {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .then(
-                                if (hasMultiplePhones) {
-                                    Modifier.clickable { phoneMenuExpanded = true }
-                                } else Modifier
-                            )
-                            .padding(vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = formattedActive,
-                            fontSize = 12.sp,
-                            color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                        if (hasMultiplePhones) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Выбрать номер",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    if (hasMultiplePhones) {
-                        DropdownMenu(
-                            expanded = phoneMenuExpanded,
-                            onDismissRequest = { phoneMenuExpanded = false }
-                        ) {
-                            contact.phones.forEachIndexed { idx, entry ->
-                                val isCurrent = idx == contact.selectedPhoneIndex
-                                val displayText = if (entry.label.isNotBlank()) {
-                                    "${entry.label} ${formatPhoneNumber(entry.number)}"
-                                } else {
-                                    formatPhoneNumber(entry.number)
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = displayText,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        )
                                     },
-                                    onClick = {
-                                        onSelectPhone(idx)
-                                        phoneMenuExpanded = false
-                                    }
+                                    label = { Text("Номер телефона") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = { pendingContactPhones = pendingContactPhones + PhoneEntry("", "") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Добавить ещё номер")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val groupId = targetGroupIdForContact
+                            val cleanPhones = pendingContactPhones
+                                .map { it.copy(number = it.number.trim(), label = it.label.trim()) }
+                                .filter { it.number.isNotBlank() }
+                            if (groupId != null && pendingContactName.isNotBlank() && cleanPhones.isNotEmpty()) {
+                                val safeIndex = pendingSelectedPhoneIndex.coerceIn(0, cleanPhones.lastIndex)
+                                val updated = groups.map { g ->
+                                    if (g.id != groupId) {
+                                        g
+                                    } else if (isEditing) {
+                                        g.copy(
+                                            contacts = g.contacts.map { c ->
+                                                if (c.id == editingContactId) {
+                                                    c.copy(
+                                                        name = pendingContactName.trim(),
+                                                        phones = cleanPhones,
+                                                        selectedPhoneIndex = safeIndex
+                                                    )
+                                                } else c
+                                            }
+                                        )
+                                    } else {
+                                        val newContact = ContactItem(
+                                            id = UUID.randomUUID().toString(),
+                                            name = pendingContactName.trim(),
+                                            phones = cleanPhones,
+                                            selectedPhoneIndex = safeIndex
+                                        )
+                                        g.copy(contacts = g.contacts + newContact)
+                                    }
+                                }
+                                updateInMemory(updated)
+                            }
+                            showContactDialog = false
+                        }
+                    ) { Text(if (isEditing) "Сохранить" else "Добавить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showContactDialog = false }) { Text("Отмена") }
+                }
+            )
+        }
+    }
+}
+@Composable
+private fun SettingsContactRow(
+    contact: ContactItem,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onSelectPhone: (Int) -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    var phoneMenuExpanded by remember { mutableStateOf(false) }
+    val hasMultiplePhones = contact.phones.size > 1
+    val activeEntry = contact.phones.getOrElse(contact.selectedPhoneIndex) { contact.phones.firstOrNull() }
+    val formattedActive = activeEntry?.let { entry ->
+        val numStr = formatPhoneNumber(entry.number)
+        if (entry.label.isNotBlank()) "${entry.label} $numStr" else numStr
+    }.orEmpty()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEditClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = contact.name, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .then(
+                            if (hasMultiplePhones) {
+                                Modifier.clickable { phoneMenuExpanded = true }
+                            } else Modifier
+                        )
+                        .padding(vertical = 2.dp)
+                ) {
+                    Text(
+                        text = formattedActive,
+                        fontSize = 12.sp,
+                        color = if (hasMultiplePhones) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (hasMultiplePhones) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                    if (hasMultiplePhones) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Выбрать номер",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (hasMultiplePhones) {
+                    DropdownMenu(
+                        expanded = phoneMenuExpanded,
+                        onDismissRequest = { phoneMenuExpanded = false }
+                    ) {
+                        contact.phones.forEachIndexed { idx, entry ->
+                            val isCurrent = idx == contact.selectedPhoneIndex
+                            val displayText = if (entry.label.isNotBlank()) {
+                                "${entry.label} ${formatPhoneNumber(entry.number)}"
+                            } else {
+                                formatPhoneNumber(entry.number)
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = displayText,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    onSelectPhone(idx)
+                                    phoneMenuExpanded = false
+                                }
+                            )
                         }
                     }
                 }
             }
+        }
 
-            IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Контакт вверх", modifier = Modifier.size(20.dp))
-            }
+        IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Контакт вверх", modifier = Modifier.size(20.dp))
+        }
 
-            IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Контакт вниз", modifier = Modifier.size(20.dp))
-            }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Контакт вниз", modifier = Modifier.size(20.dp))
+        }
 
-            IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Удалить контакт",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = "Удалить контакт",
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
+}

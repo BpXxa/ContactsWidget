@@ -333,13 +333,13 @@ fun OverlayScreen(
                                 onDragCancel = { dragAccumY = 0f }
                             )
                         }
-                ) {
-                    AnimatedGearWheel(
-                        angleDegrees = wheelAngleDeg,
-                        isAlignedRight = isAlignedRight,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                        ) {
+                            AnimatedGearWheel(
+                                angleProvider = { wheelAngleDeg },
+                                isAlignedRight = isAlignedRight,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
             }
 
             val activeGroup = groups[safeGroupIndex]
@@ -607,7 +607,7 @@ private fun ShareButton(onClick: () -> Unit) {
 
 @Composable
 fun AnimatedGearWheel(
-    angleDegrees: Float,
+    angleProvider: () -> Float,
     isAlignedRight: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -662,7 +662,7 @@ fun AnimatedGearWheel(
             val centerOffset = Offset(centerX, centerY)
 
             onDrawBehind {
-                rotate(degrees = angleDegrees, pivot = centerOffset) {
+                rotate(degrees = angleProvider(), pivot = centerOffset) {
                     drawPath(path = gearPath, color = gearBodyColor)
                     drawPath(path = gearPath, color = toothOutlineColor, style = stroke)
                     drawCircle(color = innerRingColor, radius = outerRingRadius, center = centerOffset)
