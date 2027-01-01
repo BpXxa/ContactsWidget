@@ -4,14 +4,19 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class PhoneEntry(
+    val number: String,
+    val label: String = ""
+)
+
 data class ContactItem(
     val id: String,
     val name: String,
-    val phones: List<String>,
+    val phones: List<PhoneEntry>,
     val selectedPhoneIndex: Int = 0
 ) {
     val activePhone: String
-        get() = phones.getOrElse(selectedPhoneIndex) { phones.firstOrNull().orEmpty() }
+        get() = phones.getOrElse(selectedPhoneIndex) { phones.firstOrNull() }?.number.orEmpty()
 }
 
 data class ContactGroup(
@@ -19,6 +24,41 @@ data class ContactGroup(
     val title: String,
     val contacts: List<ContactItem>
 )
+
+fun formatPhoneNumber(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    if (digits.isEmpty()) return raw.trim()
+
+    // 1. Городской Ачинск: 5 цифр без кода (XXXXX) -> (39151) X-XX-XX
+    if (digits.length == 5) {
+        return "(39151) ${digits[0]}-${digits.substring(1, 3)}-${digits.substring(3, 5)}"
+    }
+
+    // 2. Городской Ачинск с кодом 39151 (10 цифр) -> (39151) X-XX-XX
+    if (digits.length == 10 && digits.startsWith("39151")) {
+        val local = digits.substring(5)
+        return "(39151) ${local[0]}-${local.substring(1, 3)}-${local.substring(3, 5)}"
+    }
+
+    // 3. 11 цифр с префиксом 7 или 8
+    if (digits.length == 11 && (digits.startsWith("7") || digits.startsWith("8"))) {
+        val body = digits.substring(1) // 10 цифр после 7/8
+        // Если это Ачинский городской: +739151XXXXX или 839151XXXXX
+        if (body.startsWith("39151")) {
+            val local = body.substring(5)
+            return "(39151) ${local[0]}-${local.substring(1, 3)}-${local.substring(3, 5)}"
+        }
+        // Обычный сотовый: +7-XXX-XXX-XX-XX
+        return "+7-${body.substring(0, 3)}-${body.substring(3, 6)}-${body.substring(6, 8)}-${body.substring(8, 10)}"
+    }
+
+    // 4. 10 цифр сотового без 7/8 -> +7-XXX-XXX-XX-XX
+    if (digits.length == 10) {
+        return "+7-${digits.substring(0, 3)}-${digits.substring(3, 6)}-${digits.substring(6, 8)}-${digits.substring(8, 10)}"
+    }
+
+    return raw.trim()
+}
 
 object ContactsRepository {
     private const val PREFS_NAME = "contacts_strip_data"
@@ -86,7 +126,13 @@ object ContactsRepository {
                         put("name", contact.name)
                         put("selectedPhoneIndex", contact.selectedPhoneIndex)
                         val phonesArray = JSONArray()
-                        contact.phones.forEach { phonesArray.put(it) }
+                        contact.phones.forEach { entry ->
+                            val pObj = JSONObject().apply {
+                                put("number", entry.number)
+                                put("label", entry.label)
+                            }
+                            phonesArray.put(pObj)
+                        }
                         put("phones", phonesArray)
                     }
                     contactsArray.put(cObj)
@@ -115,16 +161,19 @@ object ContactsRepository {
 
                 for (j in 0 until contactsArray.length()) {
                     val cObj = contactsArray.getJSONObject(j)
-                    val phones = mutableListOf<String>()
+                    val phones = mutableListOf<PhoneEntry>()
                     val phonesArray = cObj.optJSONArray("phones")
                     if (phonesArray != null) {
                         for (p in 0 until phonesArray.length()) {
-                            val num = phonesArray.optString(p)
-                            if (num.isNotBlank()) phones.add(num)
+                            val item = phonesArray.opt(p)
+                            if (item is JSONObject) {
+                                val num = item.optString("number")
+                                val lbl = item.optString("label")
+                                if (num.isNotBlank()) phones.add(PhoneEntry(num, lbl))
+                            } else if (item is String && item.isNotBlank()) {
+                                phones.add(PhoneEntry(item, ""))
+                            }
                         }
-                    } else {
-                        val legacyPhone = cObj.optString("phone", "")
-                        if (legacyPhone.isNotBlank()) phones.add(legacyPhone)
                     }
 
                     val savedIndex = cObj.optInt("selectedPhoneIndex", 0)
@@ -134,7 +183,7 @@ object ContactsRepository {
                         ContactItem(
                             id = cObj.optString("id", "$i-$j"),
                             name = cObj.getString("name"),
-                            phones = phones.ifEmpty { listOf("") },
+                            phones = phones.ifEmpty { listOf(PhoneEntry("", "")) },
                             selectedPhoneIndex = savedIndex
                         )
                     )
@@ -159,15 +208,8 @@ object ContactsRepository {
             id = "family",
             title = "Семья",
             contacts = listOf(
-                ContactItem("1", "Мама", listOf("+79001112233", "+74951112233"), 0),
-                ContactItem("2", "Брат", listOf("+79002223344"), 0)
-            )
-        ),
-        ContactGroup(
-            id = "work",
-            title = "Работа",
-            contacts = listOf(
-                ContactItem("4", "Алексей (Мастер)", listOf("+79004445566", "+73912223344"), 0)
+                ContactItem("1", "Мама", listOf(PhoneEntry("+79001112233", "Моб."), PhoneEntry("83915171234", "Дом.")), 0),
+                ContactItem("2", "Брат", listOf(PhoneEntry("+79002223344", "Моб.")), 0)
             )
         )
     )

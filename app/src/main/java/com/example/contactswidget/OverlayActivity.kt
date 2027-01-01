@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -79,10 +82,6 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-
 
 class OverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,14 +141,15 @@ class OverlayActivity : ComponentActivity() {
                     },
                     onCallPhone = { groupId, contact, phoneIndex ->
                         ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, phoneIndex)
-                        val phone = contact.phones.getOrElse(phoneIndex) { contact.activePhone }
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+                        val rawPhone = contact.phones.getOrElse(phoneIndex) { contact.phones.firstOrNull() }?.number.orEmpty()
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$rawPhone"))
                         startActivity(dialIntent)
                         finishWithoutAnimation()
                     },
                     onSharePhone = { groupId, contact, phoneIndex ->
                         ContactsRepository.updateActivePhoneInMemory(groupId, contact.id, phoneIndex)
                         openEmptyMessageChooser(this@OverlayActivity, contact.name)
+                        finishWithoutAnimation()
                     }
                 )
             }
@@ -160,11 +160,13 @@ class OverlayActivity : ComponentActivity() {
         super.onStop()
         ContactsRepository.flushToDisk(this)
         AppPrefs.flushToDisk(this)
-        // Убрали finishWithoutAnimation(), чтобы активити оставалась «тёплой» в памяти
+        if (!isChangingConfigurations) {
+            finishWithoutAnimation()
+        }
     }
 
     private fun finishWithoutAnimation() {
-        moveTaskToBack(true)
+        finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
@@ -210,7 +212,7 @@ private fun triggerTickVibration(vibrator: Vibrator?, isStrong: Boolean = false)
     }
 }
 
-// === ЧАСТЬ 2: Вставить после функции triggerTickVibration ===
+// === ЧАСТЬ 2: Вставить в OverlayActivity.kt после triggerTickVibration ===
 
 @Composable
 fun OverlayScreen(
@@ -250,7 +252,7 @@ fun OverlayScreen(
         selectedContactState = null
     }
 
-    val scrimColor = if (selectedContactState != null) Color.Black.copy(alpha = 0.45f) else Color.Transparent
+    val scrimColor = if (selectedContactState != null) Color.Black.copy(alpha = 0.55f) else Color.Transparent
 
     Box(
         modifier = Modifier
@@ -376,18 +378,18 @@ fun OverlayScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     activeGroup.contacts.forEach { contact ->
-                      Surface(
-                          shape = RoundedCornerShape(12.dp),
-                          color = MaterialTheme.colorScheme.secondaryContainer, // Убрали alpha = 0.95f — теперь 100% непрозрачно
-                          shadowElevation = 6.dp,
-                          modifier = Modifier
-                              .fillMaxWidth()
-                              .clickable {
-                                  AppPrefs.setLastGroupId(context, activeGroup.id)
-                                  triggerTickVibration(vibrator, isStrong = true)
-                                  selectedContactState = activeGroup.id to contact
-                              }
-                      ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    AppPrefs.setLastGroupId(context, activeGroup.id)
+                                    triggerTickVibration(vibrator, isStrong = true)
+                                    selectedContactState = activeGroup.id to contact
+                                }
+                        ) {
                             Text(
                                 text = contact.name,
                                 textAlign = TextAlign.Start,
@@ -415,7 +417,7 @@ fun OverlayScreen(
         }
     }
 }
-// === ЧАСТЬ 3: Вставить в конец файла после OverlayScreen ===
+// === ЧАСТЬ 3: Вставить в самый конец OverlayActivity.kt ===
 
 @Composable
 fun SingleContactWindow(
@@ -481,9 +483,9 @@ fun SingleContactWindow(
                     .heightIn(max = maxListHeight)
                     .verticalScroll(rememberScrollState())
             ) {
-                contact.phones.forEachIndexed { index, phone ->
+                contact.phones.forEachIndexed { index, entry ->
                     PhoneActionRow(
-                        phone = phone,
+                        entry = entry,
                         isPrimary = index == contact.selectedPhoneIndex,
                         isAlignedRight = isAlignedRight,
                         onCallClick = { onCallPhone(index) },
@@ -497,12 +499,14 @@ fun SingleContactWindow(
 
 @Composable
 private fun PhoneActionRow(
-    phone: String,
+    entry: PhoneEntry,
     isPrimary: Boolean,
     isAlignedRight: Boolean,
     onCallClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
+    val formattedPhone = formatPhoneNumber(entry.number)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -515,28 +519,50 @@ private fun PhoneActionRow(
         if (!isAlignedRight) {
             CallButton(onCallClick)
             ShareButton(onShareClick)
-            Text(
-                text = phone,
-                fontSize = 17.sp,
-                fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            PhoneTextBlock(
+                formattedPhone = formattedPhone,
+                label = entry.label,
+                isPrimary = isPrimary,
+                modifier = Modifier.weight(1f)
             )
         } else {
-            Text(
-                text = phone,
-                fontSize = 17.sp,
-                fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            PhoneTextBlock(
+                formattedPhone = formattedPhone,
+                label = entry.label,
+                isPrimary = isPrimary,
+                modifier = Modifier.weight(1f)
             )
             ShareButton(onShareClick)
             CallButton(onCallClick)
         }
+    }
+}
+
+@Composable
+private fun PhoneTextBlock(
+    formattedPhone: String,
+    label: String,
+    isPrimary: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
+        if (label.isNotBlank()) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = formattedPhone,
+            fontSize = 16.sp,
+            fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
