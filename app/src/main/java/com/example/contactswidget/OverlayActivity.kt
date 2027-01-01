@@ -350,17 +350,17 @@ fun OverlayScreen(
                 shadowElevation = 10.dp,
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
+                    .fillMaxWidth()
                     .padding(
-                        start = if (isAlignedRight) 16.dp else 94.dp,
-                        end = if (isAlignedRight) 94.dp else 16.dp
+                        start = if (isAlignedRight) 12.dp else 94.dp,
+                        end = if (isAlignedRight) 94.dp else 12.dp
                     )
-                    .widthIn(min = 170.dp, max = 250.dp)
             ) {
                 Column(
                     horizontalAlignment = Alignment.Start,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Шапка с названием группы
+                    // Шапка с голубым названием группы (в тон значку)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -371,11 +371,13 @@ fun OverlayScreen(
                             text = activeGroup.title,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = Color(0xFF4FC3F7),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Сплошной список контактов с прокруткой без щелей
+                    // Сплошной список контактов
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -403,9 +405,11 @@ fun OverlayScreen(
                                 )
                             }
                             if (idx < activeGroup.contacts.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(0.5.dp)
+                                        .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f))
                                 )
                             }
                         }
