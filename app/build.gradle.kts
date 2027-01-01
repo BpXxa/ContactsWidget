@@ -25,10 +25,9 @@ android {
     }
 
     buildTypes {
-        release {
-            // R8 сжимает и оптимизирует код Compose — главный буст скорости запуска
-            isMinifyEnabled = true
-            isShrinkResources = true
+      release {
+          isMinifyEnabled = true
+          isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
