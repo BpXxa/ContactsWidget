@@ -342,64 +342,70 @@ fun OverlayScreen(
 
             val activeGroup = groups[safeGroupIndex]
 
-            Column(
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .align(if (isAlignedRight) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(
                         start = if (isAlignedRight) 16.dp else 94.dp,
                         end = if (isAlignedRight) 94.dp else 16.dp
                     )
-                    .widthIn(min = 160.dp, max = 250.dp)
+                    .widthIn(min = 170.dp, max = 250.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = activeGroup.title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Start,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-
                 Column(
                     horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxPreviewHeight)
-                        .verticalScroll(rememberScrollState())
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    activeGroup.contacts.forEach { contact ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    AppPrefs.setLastGroupId(context, activeGroup.id)
-                                    triggerTickVibration(vibrator, isStrong = true)
-                                    selectedContactState = activeGroup.id to contact
-                                }
-                        ) {
-                            Text(
-                                text = contact.name,
-                                textAlign = TextAlign.Start,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    // Шапка с названием группы
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                    ) {
+                        Text(
+                            text = activeGroup.title,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    // Сплошной список контактов с прокруткой без щелей
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = maxPreviewHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        activeGroup.contacts.forEachIndexed { idx, contact ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        AppPrefs.setLastGroupId(context, activeGroup.id)
+                                        triggerTickVibration(vibrator, isStrong = true)
+                                        selectedContactState = activeGroup.id to contact
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = contact.name,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (idx < activeGroup.contacts.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
+                                )
+                            }
                         }
                     }
                 }
